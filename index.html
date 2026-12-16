@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#100d18">
+  <meta name="description" content="Dompic Party — multiplayer games by Dompic Entertainment.">
+  <title>Dompic Party</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #100d18;
+      --surface: #1b1525;
+      --surface-soft: #241b31;
+      --border: rgba(255,255,255,.09);
+      --text: #faf7fc;
+      --muted: #aaa0b5;
+      --pink: #ff65ad;
+      --pink-light: #ff9acb;
+      --purple: #a77aff;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      color: var(--text);
+      background:
+        radial-gradient(ellipse at 75% -15%, rgba(167,122,255,.18), transparent 40%),
+        radial-gradient(ellipse at 8% 45%, rgba(255,101,173,.075), transparent 36%),
+        var(--background);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    button, input { font: inherit; }
+    button { cursor: pointer; }
+
+    .page {
+      width: min(1080px, calc(100% - 40px));
+      min-height: 100vh;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      height: 82px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      color: #fff;
+      font-size: 23px;
+      font-weight: 900;
+      letter-spacing: -.9px;
+      text-decoration: none;
+    }
+
+    .logo span { color: var(--pink); }
+
+    .studio-label {
+      color: var(--muted);
+      font-size: 12px;
+      letter-spacing: .2px;
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      padding: 66px 0 78px;
+    }
+
+    .welcome {
+      width: 100%;
+      max-width: 740px;
+      text-align: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: #e6b5d0;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 2.2px;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before, .eyebrow::after {
+      content: "";
+      width: 22px;
+      height: 1px;
+      background: rgba(255,101,173,.55);
+    }
+
+    h1 {
+      margin: 20px 0 15px;
+      font-size: clamp(42px, 7vw, 68px);
+      line-height: 1.02;
+      letter-spacing: -3.2px;
+      font-weight: 850;
+    }
+
+    h1 span { color: var(--pink); }
+
+    .intro {
+      max-width: 500px;
+      margin: 0 auto;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.75;
+    }
+
+    .lobby-panel {
+      max-width: 590px;
+      margin: 42px auto 0;
+      padding: 25px;
+      border: 1px solid rgba(255,255,255,.11);
+      border-radius: 20px;
+      background: linear-gradient(135deg, rgba(43,32,58,.92), rgba(25,20,35,.96));
+      box-shadow: 0 24px 80px rgba(0,0,0,.25);
+      text-align: left;
+    }
+
+    .panel-heading {
+      margin: 0 0 6px;
+      font-size: 17px;
+      font-weight: 750;
+    }
+
+    .panel-description {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .button {
+      min-height: 49px;
+      padding: 13px 18px;
+      border: 0;
+      border-radius: 11px;
+      font-weight: 800;
+      transition: transform .16s ease, filter .16s ease, border-color .16s ease;
+    }
+
+    .button:hover { transform: translateY(-2px); filter: brightness(1.07); }
+    .button:focus-visible, .close:focus-visible, input:focus-visible {
+      outline: 2px solid var(--pink-light);
+      outline-offset: 3px;
+    }
+
+    .button-primary {
+      color: #28101d;
+      background: linear-gradient(105deg, var(--pink), var(--pink-light));
+      box-shadow: 0 8px 26px rgba(255,101,173,.16);
+    }
+
+    .button-secondary {
+      color: #fff;
+      border: 1px solid rgba(255,255,255,.12);
+      background: #30263d;
+    }
+
+    footer {
+      min-height: 65px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      border-top: 1px solid var(--border);
+      color: #81788b;
+      font-size: 11px;
+    }
+
+    footer strong { color: #d3cadb; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 5;
+      display: none;
+      place-items: center;
+      padding: 20px;
+      background: rgba(5,4,9,.78);
+      backdrop-filter: blur(9px);
+    }
+
+    .modal-backdrop.open { display: grid; }
+
+    .modal {
+      width: min(430px, 100%);
+      padding: 25px;
+      border: 1px solid rgba(255,255,255,.12);
+      border-radius: 18px;
+      background: #1c1626;
+      box-shadow: 0 25px 90px rgba(0,0,0,.55);
+    }
+
+    .modal-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .modal h2 { margin: 0; font-size: 21px; }
+
+    .close {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 8px;
+      color: #c9bfd2;
+      background: transparent;
+      font-size: 23px;
+    }
+
+    .close:hover { background: rgba(255,255,255,.07); }
+
+    .modal-copy {
+      margin: 10px 0 19px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    .solo-option {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      margin: 16px 0 18px;
+      padding: 14px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: rgba(255,255,255,.025);
+      cursor: pointer;
+    }
+
+    .solo-option input {
+      width: 16px;
+      height: 16px;
+      margin: 2px 0 0;
+      accent-color: var(--pink);
+    }
+
+    .solo-option strong { display: block; font-size: 12px; }
+    .solo-option small {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.5;
+    }
+
+    .field-label {
+      display: block;
+      margin: 15px 0 8px;
+      color: #e0d7e8;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .8px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 13px 14px;
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 10px;
+      outline: none;
+      color: #fff;
+      background: #100d18;
+      text-transform: uppercase;
+    }
+
+    input[type="text"]:focus { border-color: var(--pink); }
+    .modal .button { width: 100%; }
+
+    .notice {
+      display: none;
+      margin-top: 14px;
+      padding: 12px;
+      border: 1px solid rgba(167,122,255,.2);
+      border-radius: 9px;
+      color: #dfd0ff;
+      background: rgba(167,122,255,.09);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .notice.visible { display: block; }
+
+    @media (max-width: 560px) {
+      .page { width: min(100% - 28px, 1080px); }
+      header { height: 70px; }
+      .logo { font-size: 20px; }
+      .studio-label { font-size: 10px; }
+      main { padding: 48px 0 55px; }
+      h1 { letter-spacing: -2px; }
+      .intro { font-size: 14px; }
+      .lobby-panel { margin-top: 32px; padding: 19px; }
+      .actions { grid-template-columns: 1fr; }
+      footer { min-height: 72px; flex-direction: column; justify-content: center; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <a class="logo" href="./" aria-label="Dompic Party home">DOMPIC <span>PARTY</span></a>
+      <div class="studio-label">A Dompic Entertainment project</div>
+    </header>
+
+    <main>
+      <section class="welcome" aria-labelledby="welcome-title">
+        <div class="eyebrow">Bring everyone together</div>
+        <h1 id="welcome-title">The party<br>starts <span>here.</span></h1>
+        <p class="intro">Create a room, invite your friends, and jump between games. Every round is a new chance to take the lead.</p>
+
+        <section class="lobby-panel" aria-label="Lobby actions">
+          <h2 class="panel-heading">Ready to play?</h2>
+          <p class="panel-description">Start a new party room or join one with a room code.</p>
+          <div class="actions">
+            <button class="button button-primary" id="createLobbyButton" type="button">＋ Create Lobby</button>
+            <button class="button button-secondary" id="joinLobbyButton" type="button">Join Lobby</button>
+          </div>
+        </section>
+      </section>
+    </main>
+
+    <footer>
+      <span><strong>DOMPIC PARTY</strong> · A Dompic Entertainment project</span>
+      <span>Play together. Make it count.</span>
+    </footer>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <section class="modal">
+      <div class="modal-header">
+        <h2 id="modalTitle">Create a lobby</h2>
+        <button class="close" id="closeModalButton" type="button" aria-label="Close dialog">×</button>
+      </div>
+      <p class="modal-copy" id="modalDescription">Make a room for your friends, or play alone to test the games.</p>
+
+      <div id="createOptions">
+        <label class="solo-option">
+          <input id="soloModeCheckbox" type="checkbox" checked>
+          <span>
+            <strong>Play alone</strong>
+            <small>Creates two separate player slots, both controlled by you. You can play 1v1 against yourself.</small>
+          </span>
+        </label>
+        <button class="button button-primary" id="confirmCreateButton" type="button">Create room</button>
+      </div>
+
+      <div id="joinOptions" hidden>
+        <label class="field-label" for="roomCodeInput">ROOM CODE</label>
+        <input id="roomCodeInput" type="text" maxlength="8" placeholder="ENTER ROOM CODE" autocomplete="off">
+        <button class="button button-primary" id="confirmJoinButton" type="button" style="margin-top:16px">Continue</button>
+      </div>
+
+      <div class="notice" id="modalNotice" role="status" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <script>
+    const backdrop = document.getElementById("modalBackdrop");
+    const modalTitle = document.getElementById("modalTitle");
+    const modalDescription = document.getElementById("modalDescription");
+    const createOptions = document.getElementById("createOptions");
+    const joinOptions = document.getElementById("joinOptions");
+    const notice = document.getElementById("modalNotice");
+    const roomCodeInput = document.getElementById("roomCodeInput");
+
+    function openModal(mode) {
+      backdrop.classList.add("open");
+      notice.classList.remove("visible");
+      notice.textContent = "";
+
+      const isCreate = mode === "create";
+      createOptions.hidden = !isCreate;
+      joinOptions.hidden = isCreate;
+      modalTitle.textContent = isCreate ? "Create a lobby" : "Join a lobby";
+      modalDescription.textContent = isCreate
+        ? "Make a room for your friends, or play alone to test the games."
+        : "Enter the room code shared by the lobby host.";
+
+      if (!isCreate) roomCodeInput.focus();
+    }
+
+    function closeModal() {
+      backdrop.classList.remove("open");
+    }
+
+    function showNotice(message) {
+      notice.textContent = message;
+      notice.classList.add("visible");
+    }
+
+    document.getElementById("createLobbyButton").addEventListener("click", () => openModal("create"));
+    document.getElementById("joinLobbyButton").addEventListener("click", () => openModal("join"));
+    document.getElementById("closeModalButton").addEventListener("click", closeModal);
+
+    backdrop.addEventListener("click", event => {
+      if (event.target === backdrop) closeModal();
+    });
+
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") closeModal();
+    });
+
+    document.getElementById("confirmCreateButton").addEventListener("click", () => {
+      const soloMode = document.getElementById("soloModeCheckbox").checked;
+      const message = soloMode
+        ? "Solo lobby setup selected: the room will have two separate player identities controlled by you. Live lobby creation is not connected yet."
+        : "Private lobby setup selected. Live lobby creation is not connected yet.";
+      showNotice(message);
+    });
+
+    document.getElementById("confirmJoinButton").addEventListener("click", () => {
+      const code = roomCodeInput.value.trim().toUpperCase();
+      if (code.length < 4) {
+        showNotice("Enter a room code with at least 4 characters.");
+        return;
+      }
+      showNotice("Room code accepted for the prototype. Joining live lobbies will be connected with the multiplayer backend.");
+    });
+
+    roomCodeInput.addEventListener("input", () => {
+      roomCodeInput.value = roomCodeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    });
+  </script>
+</body>
+</html>
