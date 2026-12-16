@@ -15,10 +15,12 @@ const CSS = [
   ".dp-wave-card h2{margin:0;font-size:19px;letter-spacing:-.4px}.dp-wave-muted{color:#a99fb3;font-size:11px;line-height:1.65}.dp-wave-player-name{margin:8px 0 6px;color:#ff9acb;font-size:24px;font-weight:900;letter-spacing:-.7px}.dp-wave-turn-count{display:inline-block;margin-bottom:14px;padding:6px 9px;border:1px solid rgba(255,255,255,.1);border-radius:8px;color:#cfc4d8;background:rgba(255,255,255,.035);font-size:10px;font-weight:750}",
   ".dp-wave-ready{text-align:center;padding:30px 18px}.dp-wave-ready-icon{width:62px;height:62px;display:grid;place-items:center;margin:0 auto 18px;border:1px solid rgba(255,101,173,.24);border-radius:19px;color:#ff90c3;background:rgba(255,101,173,.09);font-size:28px}.dp-wave-ready .dp-wave-button{margin-top:20px;min-width:190px}",
   ".dp-wave-active{display:flex;flex-direction:column;align-items:center;text-align:center}.dp-wave-listen{display:flex;flex-direction:column;align-items:center;gap:9px;margin:20px 0 10px}.dp-wave-listen-label{color:#c6b8d1;font-size:10px;font-weight:850;letter-spacing:1px;text-transform:uppercase}.dp-wave-audio-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:8px}",
-  ".dp-wave-dial-block{width:100%;display:flex;flex-direction:column;align-items:center;margin-top:18px}.dp-wave-dial-title{margin:0 0 13px;color:#eee7f2;font-size:12px;font-weight:800}.dp-wave-dial{position:relative;width:210px;height:210px;border-radius:50%;touch-action:none;cursor:grab;outline:none;background:radial-gradient(circle at center,#20182a 0 57%,transparent 58%)}.dp-wave-dial:active{cursor:grabbing}.dp-wave-dial:focus-visible{outline:2px solid #ff9acb;outline-offset:7px}.dp-wave-dial::before{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 135deg,#ff65ad 0deg,#a77aff 270deg,#403448 270deg 360deg);-webkit-mask:radial-gradient(circle,transparent 62%,#000 64%);mask:radial-gradient(circle,transparent 62%,#000 64%)}",
-  ".dp-wave-needle{position:absolute;top:15px;left:calc(50% - 2px);width:4px;height:86px;border-radius:4px;background:linear-gradient(#ffb5d6,#ff65ad);box-shadow:0 0 13px rgba(255,101,173,.45);transform-origin:50% 90px;pointer-events:none}",
-  ".dp-wave-knob-center{position:absolute;left:50%;top:50%;width:122px;height:122px;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:translate(-50%,-50%);border:1px solid rgba(255,255,255,.1);border-radius:50%;background:radial-gradient(circle at 35% 25%,#3b2b4a,#1a1424 70%);box-shadow:0 9px 25px rgba(0,0,0,.35);pointer-events:none}.dp-wave-frequency{color:#fff;font-size:30px;font-weight:900;letter-spacing:-1.1px;font-variant-numeric:tabular-nums}.dp-wave-hz{margin-top:1px;color:#ff9acb;font-size:10px;font-weight:850;letter-spacing:1.5px}",
-  ".dp-wave-dial-scale{width:260px;max-width:100%;display:flex;justify-content:space-between;margin-top:7px;color:#94899d;font-size:10px;font-weight:750}.dp-wave-dial-hint{margin-top:8px;color:#9e93a8;font-size:10px}.dp-wave-submit{width:min(340px,100%);margin-top:19px}.dp-wave-feedback{min-height:18px;margin-top:10px;color:#ffb6d5;font-size:10px;line-height:1.5}",
+  ".dp-wave-dial-block{width:100%;display:flex;flex-direction:column;align-items:center;margin-top:18px}.dp-wave-dial-title{margin:0 0 15px;color:#eee7f2;font-size:12px;font-weight:800;letter-spacing:.3px}",
+  ".dp-wave-dial{position:relative;width:266px;height:266px;border-radius:50%;touch-action:none;cursor:grab;outline:none;isolation:isolate;background:radial-gradient(circle at 50% 48%,#362840 0 52%,#21182b 53% 64%,#17121f 65% 100%);border:1px solid rgba(255,255,255,.12);box-shadow:inset 0 2px 6px rgba(255,255,255,.11),inset 0 -12px 25px rgba(0,0,0,.55),0 18px 40px rgba(0,0,0,.35)}.dp-wave-dial:active{cursor:grabbing}.dp-wave-dial:focus-visible{outline:2px solid #ff9acb;outline-offset:7px}.dp-wave-dial::before{content:'';position:absolute;inset:5px;border-radius:50%;background:conic-gradient(from 135deg,#ff65ad 0deg,#ff9acb 90deg,#a77aff 220deg,#51405f 270deg,#51405f 360deg);-webkit-mask:radial-gradient(circle,transparent 71%,#000 72% 77%,transparent 78%);mask:radial-gradient(circle,transparent 71%,#000 72% 77%,transparent 78%);filter:drop-shadow(0 0 7px rgba(255,101,173,.3));pointer-events:none}",
+  ".dp-wave-tick{position:absolute;top:7px;left:calc(50% - 1px);width:2px;height:8px;border-radius:2px;background:rgba(224,211,235,.48);transform-origin:1px 126px;pointer-events:none}.dp-wave-tick.major{width:3px;height:13px;left:calc(50% - 1.5px);top:5px;background:#ffe0ef;box-shadow:0 0 5px rgba(255,101,173,.3);transform-origin:1.5px 128px}",
+  ".dp-wave-rotor{position:absolute;left:50%;top:50%;width:174px;height:174px;border-radius:50%;transform:translate(-50%,-50%) rotate(-135deg);background:repeating-conic-gradient(from 0deg,#5b4b66 0deg 1.1deg,#33283e 1.2deg 3.2deg);border:1px solid rgba(255,255,255,.2);box-shadow:inset 0 3px 8px rgba(255,255,255,.12),inset 0 -10px 18px rgba(0,0,0,.55),0 10px 22px rgba(0,0,0,.38);pointer-events:none}.dp-wave-rotor::before{content:'';position:absolute;inset:5px;border-radius:50%;background:radial-gradient(circle at 35% 23%,#71627c 0,#42344d 37%,#2a2134 72%,#1b1523 100%);border:1px solid rgba(255,255,255,.13);box-shadow:inset 0 2px 5px rgba(255,255,255,.17),inset 0 -7px 15px rgba(0,0,0,.45)}.dp-wave-rotor-marker{position:absolute;z-index:2;top:8px;left:calc(50% - 3px);width:6px;height:24px;border-radius:5px;background:linear-gradient(#fff0f8,#ff65ad 65%,#c82b78);box-shadow:0 0 12px rgba(255,101,173,.85)}",
+  ".dp-wave-knob-center{position:absolute;z-index:3;left:50%;top:50%;width:126px;height:126px;display:flex;flex-direction:column;align-items:center;justify-content:center;transform:translate(-50%,-50%);border:1px solid rgba(255,255,255,.22);border-radius:50%;background:radial-gradient(circle at 33% 24%,#4a3b57 0,#30253a 49%,#1b1524 100%);box-shadow:inset 0 2px 6px rgba(255,255,255,.16),inset 0 -7px 13px rgba(0,0,0,.5),0 5px 14px rgba(0,0,0,.35);pointer-events:none}.dp-wave-knob-center::before{content:'';position:absolute;inset:7px;border:1px solid rgba(255,255,255,.07);border-radius:50%}.dp-wave-frequency{position:relative;color:#fff;font-size:29px;font-weight:900;letter-spacing:-1.1px;font-variant-numeric:tabular-nums;text-shadow:0 2px 10px rgba(255,101,173,.25)}.dp-wave-hz{position:relative;margin-top:2px;color:#ff9acb;font-size:9px;font-weight:900;letter-spacing:2px}",
+  ".dp-wave-dial-scale{width:300px;max-width:100%;display:flex;justify-content:space-between;margin-top:9px;color:#b1a3bc;font-size:10px;font-weight:800}.dp-wave-dial-hint{margin-top:9px;color:#b6a9c1;font-size:10px}.dp-wave-submit{width:min(340px,100%);margin-top:19px}.dp-wave-feedback{min-height:18px;margin-top:10px;color:#ffb6d5;font-size:10px;line-height:1.5}",
   ".dp-wave-results{display:flex;flex-direction:column;gap:14px}.dp-wave-result-hero{padding:18px;border:1px solid rgba(255,101,173,.22);border-radius:12px;background:rgba(255,101,173,.075);text-align:center}.dp-wave-result-hero strong{display:block;color:#ffacd0;font-size:23px;letter-spacing:-.6px}.dp-wave-result-hero span{display:block;margin-top:6px;color:#c7bacf;font-size:11px;line-height:1.6}.dp-wave-result-table{display:flex;flex-direction:column;gap:6px}.dp-wave-result-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto auto;align-items:center;gap:9px;padding:10px 11px;border:1px solid rgba(255,255,255,.07);border-radius:9px;background:rgba(255,255,255,.025)}.dp-wave-result-row.winner{border-color:rgba(255,101,173,.3);background:rgba(255,101,173,.075)}.dp-wave-result-rank{color:#a89daf;font-size:10px;font-weight:900}.dp-wave-result-name{overflow:hidden;color:#f0e9f4;font-size:11px;font-weight:800;text-overflow:ellipsis;white-space:nowrap}.dp-wave-result-guess,.dp-wave-result-error{color:#c7bdcf;font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}.dp-wave-result-error{color:#ffacd0;font-weight:800}.dp-wave-result-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:9px;margin-top:5px}",
   ".dp-wave-rules{width:min(700px,100%);margin:0 auto;padding:12px 15px;border:1px solid rgba(255,255,255,.075);border-radius:10px;color:#968ba0;background:rgba(255,255,255,.02);font-size:10px;line-height:1.65;text-align:center}",
   ".dp-wave-error{width:min(560px,100%);margin:0 auto;padding:24px;border:1px solid rgba(255,101,173,.2);border-radius:15px;background:#1b1525;text-align:center}.dp-wave-error h2{margin:0 0 8px;font-size:19px}.dp-wave-error p{margin:0 0 18px;color:#b1a6bb;font-size:12px;line-height:1.6}",
@@ -116,28 +118,32 @@ export default {
       screenListeners = [];
     }
 
+    let sweepAudio = null;
+
+    function getAudioContext() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) throw new Error("This browser does not support Web Audio.");
+      if (!audioContext || audioContext.state === "closed") audioContext = new AudioContextClass();
+      return audioContext;
+    }
+
     async function playTone(frequency) {
       try {
-        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContextClass) {
-          audioNotice = "This browser does not support Web Audio. Try a current version of Chrome, Edge or Safari.";
-          render();
-          return;
-        }
-        if (!audioContext || audioContext.state === "closed") audioContext = new AudioContextClass();
-        if (audioContext.state === "suspended") await audioContext.resume();
+        await stopSweepTone();
+        const ctx = getAudioContext();
+        if (ctx.state === "suspended") await ctx.resume();
 
-        const now = audioContext.currentTime;
-        const oscillator = audioContext.createOscillator();
-        const gain = audioContext.createGain();
+        const now = ctx.currentTime;
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
         oscillator.type = "sine";
         oscillator.frequency.setValueAtTime(frequency, now);
         gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.16, now + 0.035);
-        gain.gain.setValueAtTime(0.16, now + 0.72);
+        gain.gain.exponentialRampToValueAtTime(0.13, now + 0.035);
+        gain.gain.setValueAtTime(0.13, now + 0.72);
         gain.gain.exponentialRampToValueAtTime(0.0001, now + TONE_DURATION);
         oscillator.connect(gain);
-        gain.connect(audioContext.destination);
+        gain.connect(ctx.destination);
         const audioItem = { oscillator: oscillator, gain: gain };
         activeAudio.add(audioItem);
         oscillator.addEventListener("ended", function () { activeAudio.delete(audioItem); });
@@ -151,7 +157,65 @@ export default {
       if (feedback) feedback.textContent = audioNotice;
     }
 
+    async function startSweepTone() {
+      try {
+        if (sweepAudio || phase !== "active" || closed) return;
+        const ctx = getAudioContext();
+        if (ctx.state === "suspended") await ctx.resume();
+        if (sweepAudio || phase !== "active" || closed) return;
+
+        const now = ctx.currentTime;
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.type = "sine";
+        oscillator.frequency.setValueAtTime(guessFrequency, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.105, now + 0.045);
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+
+        const item = { oscillator: oscillator, gain: gain };
+        sweepAudio = item;
+        activeAudio.add(item);
+        oscillator.addEventListener("ended", function () {
+          activeAudio.delete(item);
+          if (sweepAudio === item) sweepAudio = null;
+        });
+        oscillator.start(now);
+        audioNotice = "";
+      } catch (error) {
+        audioNotice = "Live tuning audio is unavailable. Check your browser's audio permission.";
+      }
+      const feedback = stage.querySelector('[data-role="audio-feedback"]');
+      if (feedback) feedback.textContent = audioNotice;
+    }
+
+    function updateSweepTone(frequency) {
+      if (!sweepAudio || !audioContext || audioContext.state === "closed") return;
+      const now = audioContext.currentTime;
+      try {
+        sweepAudio.oscillator.frequency.setTargetAtTime(frequency, now, 0.025);
+      } catch (error) {
+        // Ignore updates if the oscillator is already stopping.
+      }
+    }
+
+    async function stopSweepTone() {
+      const item = sweepAudio;
+      sweepAudio = null;
+      if (!item || !audioContext || audioContext.state === "closed") return;
+      const now = audioContext.currentTime;
+      try {
+        item.gain.gain.cancelScheduledValues(now);
+        item.gain.gain.setTargetAtTime(0.0001, now, 0.025);
+        item.oscillator.stop(now + 0.12);
+      } catch (error) {
+        // The oscillator may already have stopped.
+      }
+    }
+
     async function stopAudio() {
+      await stopSweepTone();
       if (audioContext && audioContext.state !== "closed") {
         const now = audioContext.currentTime;
         activeAudio.forEach(function (item) {
@@ -166,6 +230,7 @@ export default {
         activeAudio.clear();
         try { await audioContext.close(); } catch (error) {}
       }
+      sweepAudio = null;
       audioContext = null;
     }
 
@@ -197,6 +262,7 @@ export default {
 
     function submitGuess() {
       if (phase !== "active" || guesses.some(function (entry) { return entry.playerId === players[turnIndex].id; })) return;
+      stopSweepTone();
       const player = players[turnIndex];
       guesses.push({
         playerId: player.id,
@@ -250,16 +316,16 @@ export default {
       guessFrequency = clampFrequency(value);
       const frequency = stage.querySelector('[data-role="frequency"]');
       const dial = stage.querySelector('[data-role="dial"]');
-      const needle = stage.querySelector('[data-role="needle"]');
+      const rotor = stage.querySelector('[data-role="rotor"]');
       if (frequency) frequency.textContent = guessFrequency.toLocaleString("en-US");
       if (dial) {
         dial.setAttribute("aria-valuenow", String(guessFrequency));
         dial.setAttribute("aria-valuetext", formatHz(guessFrequency));
       }
-      if (needle) {
-        const progress = Math.log(guessFrequency / MIN_FREQUENCY) / Math.log(MAX_FREQUENCY / MIN_FREQUENCY);
-        needle.style.transform = "rotate(" + (-135 + progress * 270) + "deg)";
-      }
+      const progress = Math.log(guessFrequency / MIN_FREQUENCY) / Math.log(MAX_FREQUENCY / MIN_FREQUENCY);
+      const angle = -135 + progress * 270;
+      if (rotor) rotor.style.transform = "translate(-50%,-50%) rotate(" + angle + "deg)";
+      updateSweepTone(guessFrequency);
     }
 
     function renderHandoff() {
@@ -300,19 +366,26 @@ export default {
       dial.setAttribute("aria-valuenow", String(guessFrequency));
       dial.setAttribute("aria-valuetext", formatHz(guessFrequency));
 
-      const needle = make("div", "dp-wave-needle");
-      needle.setAttribute("data-role", "needle");
+      for (let tick = 0; tick <= 36; tick += 1) {
+        const mark = make("span", "dp-wave-tick" + (tick % 3 === 0 ? " major" : ""));
+        mark.style.transform = "rotate(" + (-135 + tick * 7.5) + "deg)";
+        dial.append(mark);
+      }
+
+      const rotor = make("div", "dp-wave-rotor");
+      rotor.setAttribute("data-role", "rotor");
+      rotor.append(make("span", "dp-wave-rotor-marker"));
       const center = make("div", "dp-wave-knob-center");
       center.append(make("div", "dp-wave-frequency", guessFrequency.toLocaleString("en-US")));
       center.lastChild.setAttribute("data-role", "frequency");
       center.append(make("div", "dp-wave-hz", "HERTZ"));
-      dial.append(needle, center);
+      dial.append(rotor, center);
       dialBlock.append(dial);
 
       const scale = make("div", "dp-wave-dial-scale");
       scale.append(make("span", "", "100 Hz"), make("span", "", "1,000 Hz"));
       dialBlock.append(scale);
-      dialBlock.append(make("div", "dp-wave-dial-hint", "Drag around the dial or use the arrow keys."));
+      dialBlock.append(make("div", "dp-wave-dial-hint", "Press and turn the knob — its pitch follows your movement. Arrow keys also tune it."));
       card.append(dialBlock);
 
       card.append(createButton("Lock in my guess", "primary dp-wave-submit", submitGuess));
@@ -324,6 +397,8 @@ export default {
       setGuessFrequency(guessFrequency);
 
       let dragging = false;
+      let keyTuning = false;
+
       function updateFromPointer(event) {
         const rect = dial.getBoundingClientRect();
         const dx = event.clientX - (rect.left + rect.width / 2);
@@ -342,37 +417,54 @@ export default {
       }
 
       bind(dial, "pointerdown", function (event) {
+        if (event.button !== undefined && event.button !== 0) return;
         dragging = true;
         if (dial.setPointerCapture) dial.setPointerCapture(event.pointerId);
         updateFromPointer(event);
+        startSweepTone();
       });
       bind(dial, "pointermove", function (event) {
         if (dragging) updateFromPointer(event);
       });
-      bind(dial, "pointerup", function () { dragging = false; });
-      bind(dial, "pointercancel", function () { dragging = false; });
-      bind(dial, "lostpointercapture", function () { dragging = false; });
+      bind(dial, "pointerup", function () {
+        dragging = false;
+        stopSweepTone();
+      });
+      bind(dial, "pointercancel", function () {
+        dragging = false;
+        stopSweepTone();
+      });
+      bind(dial, "lostpointercapture", function () {
+        dragging = false;
+        stopSweepTone();
+      });
       bind(dial, "keydown", function (event) {
         const step = Math.max(1, Math.round(guessFrequency * 0.02));
-        if (event.key === "ArrowRight" || event.key === "ArrowUp") {
+        let nextValue = null;
+        if (event.key === "ArrowRight" || event.key === "ArrowUp") nextValue = guessFrequency + step;
+        else if (event.key === "ArrowLeft" || event.key === "ArrowDown") nextValue = guessFrequency - step;
+        else if (event.key === "PageUp") nextValue = guessFrequency * 1.15;
+        else if (event.key === "PageDown") nextValue = guessFrequency / 1.15;
+        else if (event.key === "Home") nextValue = MIN_FREQUENCY;
+        else if (event.key === "End") nextValue = MAX_FREQUENCY;
+
+        if (nextValue !== null) {
           event.preventDefault();
-          setGuessFrequency(guessFrequency + step);
-        } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-          event.preventDefault();
-          setGuessFrequency(guessFrequency - step);
-        } else if (event.key === "PageUp") {
-          event.preventDefault();
-          setGuessFrequency(guessFrequency * 1.15);
-        } else if (event.key === "PageDown") {
-          event.preventDefault();
-          setGuessFrequency(guessFrequency / 1.15);
-        } else if (event.key === "Home") {
-          event.preventDefault();
-          setGuessFrequency(MIN_FREQUENCY);
-        } else if (event.key === "End") {
-          event.preventDefault();
-          setGuessFrequency(MAX_FREQUENCY);
+          setGuessFrequency(nextValue);
+          keyTuning = true;
+          startSweepTone();
         }
+      });
+      bind(dial, "keyup", function (event) {
+        if (["ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes(event.key)) {
+          keyTuning = false;
+          stopSweepTone();
+        }
+      });
+      bind(dial, "blur", function () {
+        dragging = false;
+        if (keyTuning) keyTuning = false;
+        stopSweepTone();
       });
     }
 
