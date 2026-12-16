@@ -1057,6 +1057,7 @@
 
     function reportRoundWinner(winnerId) {
       if (!currentLobby || !Array.isArray(currentLobby.players)) return;
+      if (!selectedGame || selectedGame.scoring !== "round-winner") return;
       const winner = currentLobby.players.find(function (player) { return player.id === winnerId; });
       if (!winner) return;
       winner.points = (winner.points || 0) + 1;
