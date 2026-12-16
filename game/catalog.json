@@ -27,8 +27,8 @@
     {
       "id": "dompic-wave",
       "name": "DompicWave",
-      "category": "Music",
-      "description": "Listen to a sound and identify which musical note you heard.",
+      "category": "Audio",
+      "description": "Listen to a hidden tone, then turn the dial to guess its frequency. Closest guess wins.",
       "players": "2–20",
       "scoring": "round-winner",
       "points": "Each round winner earns 1 Lobby point.",
