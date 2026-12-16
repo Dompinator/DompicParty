@@ -42,4 +42,5 @@ Games should keep their own interface and styling inside their one JavaScript fi
 - Guesses remain hidden until all players have submitted.
 - The closest guess wins the round and receives 1 Lobby point. If players tie for closest, each tied winner receives 1 point.
 - The game uses the browser Web Audio API to play tones and does not require an external audio library.
+- While a player presses and turns the frequency dial, a continuous sine tone plays and smoothly follows the selected frequency; it fades when the player releases the dial.
 - The `dompic-wave.png` thumbnail has intentionally not been created yet, as requested. Add it before considering the matching-thumbnail requirement complete.
