@@ -1,13 +1,17 @@
 # Dompic Party game modules
 
-This folder is reserved for the individual game implementations.
+This folder contains the separate game modules and the game discovery catalogue.
 
 ## Structure
 
-- Keep the entire website shell and main menu in the root `index.html`.
-- Each game will be one standalone JavaScript file in this folder.
-- Use clear, lowercase file names, for example `chess.js`, `dompic-wave.js`, or `imposter.js`.
-- Games will use a shared Dompic Party interface for player identities, round results, Lobby points, and returning to the lobby.
-- Do not put the game library on the main menu. Game selection belongs inside a lobby.
+- `catalog.json` describes which games appear in the lobby's Discover panel.
+- Each game implementation is one JavaScript file in this folder, such as `chess.js`, `dompic-wave.js`, or `imposter.js`.
+- The website reads `catalog.json` at runtime, so adding a game does not require editing the root `index.html`.
+- Add the game's metadata to `catalog.json` and create its matching JavaScript file.
+- Every game will use the shared Dompic Party interface for player identities, round results, Lobby points, and returning to the lobby.
+- The main menu stays in the root `index.html`; game selection happens inside a lobby.
 
-The shared game loader and game interface will be added before the first playable game. The goal is to add future game files without having to rewrite `index.html`.
+## Lobby points
+
+- Chess, DompicWave, and DompicFrequency: each round winner earns 1 Lobby point.
+- DompicTower and Imposter: no Lobby points.
