@@ -260,6 +260,8 @@
       font-size: 19px;
       font-weight: 800;
     }
+    .game-icon.has-image { overflow: hidden; padding: 0; background: #25172d; }
+    .game-icon.has-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
     .game-choice:nth-child(2) .game-icon { color: #8de2ba; background: #20372f; }
     .game-choice:nth-child(3) .game-icon { color: #ff83bd; background: #3a2336; }
     .game-choice:nth-child(4) .game-icon { color: #9bb4ff; background: #252e48; }
@@ -965,7 +967,16 @@
         const button = makeElement("button", "game-choice" + (selectedGame && selectedGame.id === game.id ? " selected" : ""));
         button.type = "button";
         button.setAttribute("aria-pressed", selectedGame && selectedGame.id === game.id ? "true" : "false");
-        const icon = makeElement("span", "game-icon", game.icon || "★");
+        const icon = makeElement("span", "game-icon" + (game.image ? " has-image" : ""));
+        if (game.image) {
+          const image = document.createElement("img");
+          image.src = "./game/" + game.image;
+          image.alt = game.name + " artwork";
+          image.loading = "lazy";
+          icon.append(image);
+        } else {
+          icon.textContent = game.icon || "★";
+        }
         const copy = makeElement("span", "game-choice-copy");
         const name = makeElement("span", "game-choice-name", game.name);
         const category = makeElement("span", "game-choice-category", game.category || "Game");
