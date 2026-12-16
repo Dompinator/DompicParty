@@ -1,0 +1,261 @@
+# DOMPIC PARTY — OFFICIAL GAME DEVELOPMENT INSTRUCTIONS
+
+You are developing a game for **Dompic Party**, a multiplayer party-game platform by Dompic Entertainment.
+
+Your job is to create a complete, polished, functional game that integrates with the existing Dompic Party website.
+
+## 1. PROJECT STRUCTURE — STRICT RULES
+
+Every game MUST have exactly two primary files:
+
+```text
+game/
+├── your-game.js
+└── your-game.png
+```
+
+For example:
+
+```text
+game/
+├── chess.js
+├── chess.png
+├── dompic-wave.js
+└── dompic-wave.png
+```
+
+Rules:
+- Every game has ONE JavaScript file.
+- Every game has ONE PNG image.
+- Both files MUST have exactly the same base filename.
+- All game HTML, CSS and JavaScript must be contained in the JavaScript module.
+- Do NOT create separate HTML, CSS or additional JavaScript files for a game.
+- Do NOT put game-specific code inside `index.html`.
+- Do NOT overwrite or modify other games.
+
+The PNG is the game's thumbnail, used in the lobby's Discover panel.
+
+## 2. GAME REGISTRATION
+
+All games are registered in:
+
+`game/catalog.json`
+
+Each game needs an entry following this structure:
+
+```json
+{
+  "id": "your-game",
+  "name": "Your Game",
+  "category": "Category",
+  "description": "A short game description.",
+  "players": "2–10",
+  "scoring": "round-winner",
+  "points": "Each round winner earns 1 Lobby point.",
+  "icon": "★",
+  "file": "your-game.js",
+  "image": "your-game.png"
+}
+```
+
+The catalogue is loaded automatically by the existing lobby.
+
+Supported scoring values:
+
+- `"round-winner"` — the game awards Lobby points.
+- `"none"` — the game does not award Lobby points.
+
+Do not manually add the game to `index.html`.
+
+## 3. REQUIRED GAME INTERFACE
+
+Every game MUST export a default JavaScript object with an asynchronous `start(context)` function.
+
+Example:
+
+```js
+export default {
+  id: "your-game",
+  name: "Your Game",
+
+  async start(context) {
+    // Create and run the entire game here.
+  }
+};
+```
+
+The platform passes the following context:
+
+```js
+{
+  lobby: currentLobby,
+  players: currentLobby.players,
+
+  reportRoundWinner(playerId),
+  returnToLobby()
+}
+```
+
+### Player information
+
+Each player has:
+
+```js
+{
+  id: "unique-player-id",
+  name: "Player name",
+  points: 0,
+  isHost: false,
+  ownerId: "owner-id",
+  slot: "Player"
+}
+```
+
+IMPORTANT:
+- Always use player IDs to identify players.
+- Never identify players only by their names.
+- Different player slots can belong to the same person in solo mode.
+- Solo mode creates two separate player identities controlled by one person.
+
+### Returning to the lobby
+
+When the game ends or the user exits:
+
+1. Remove the game's interface.
+2. Remove event listeners.
+3. Stop timers and animations.
+4. Clean up any audio or other resources.
+5. Call `context.returnToLobby()`.
+
+The player must return to the same lobby, with their points and player list preserved.
+
+## 4. LOBBY POINT SYSTEM — VERY IMPORTANT
+
+Dompic Party has a shared Lobby point system.
+
+**Every winning round awards exactly ONE Lobby point.**
+
+The game must use:
+
+```js
+context.reportRoundWinner(winnerId);
+```
+
+Rules:
+
+- Call it exactly once for each round that awards a point.
+- Never award points to multiple players for one winner.
+- Never award points just because a game has ended.
+- Never directly modify `player.points`.
+- Never implement your own leaderboard.
+- Never use a separate scoring currency.
+
+Games with `"scoring": "none"` MUST NOT call `reportRoundWinner()`.
+
+### Important examples
+
+| Game | Lobby point rule |
+|---|---|
+| Chess | Overall tournament winner gets 1 point |
+| DompicWave | Each round winner gets 1 point |
+| DompicFrequency | Each round winner gets 1 point |
+| DompicTower | No points |
+| Imposter | No points |
+
+The platform handles the actual point calculation.
+
+## 5. GAME DESIGN AND QUALITY
+
+Every game must be a complete game, not just a visual prototype.
+
+Requirements:
+
+- Clearly explain the rules to players.
+- Have a proper start state.
+- Have working gameplay.
+- Have clear player turns or round transitions where applicable.
+- Prevent invalid actions.
+- Handle ties and other possible outcomes.
+- Show who won.
+- Support replaying or returning to the lobby.
+- Handle the minimum and maximum player counts correctly.
+- Prevent duplicate submissions and accidental double scoring.
+- Never leave the game in a broken or frozen state.
+
+The game must work with the number of players declared in its catalogue entry.
+
+If the game cannot support the current lobby's player count, show an understandable message rather than starting a broken game.
+
+## 6. VISUAL DESIGN
+
+Dompic Party uses a dark, professional purple/pink visual identity.
+
+Use:
+- Dark backgrounds.
+- Purple and pink highlights.
+- Clean typography.
+- Rounded panels and buttons.
+- Clear visual hierarchy.
+- Responsive layouts for desktop and mobile.
+
+The game should feel like an actual finished Dompic Entertainment product.
+
+IMPORTANT:
+- Give all game-specific CSS classes a unique prefix.
+- Do not accidentally style or overwrite the main website.
+- Do not use generic browser alert boxes as the main game interface.
+- Do not use player names or other user-provided text as unsafe HTML.
+
+## 7. TECHNICAL REQUIREMENTS
+
+- Use vanilla JavaScript wherever practical.
+- Make the game work as a browser ES module.
+- The website is hosted as a static website on GitHub Pages.
+- Avoid requiring a Node.js server or custom backend just to launch a game.
+- Avoid unnecessary dependencies.
+- Pin external library versions if libraries are genuinely needed.
+- Do not pretend online multiplayer is functional if it has not been connected.
+
+The current platform uses local game sessions. Online synchronization is a separate future feature.
+
+## 8. TESTING — MANDATORY
+
+Before declaring the game finished, verify:
+
+1. The game file has valid JavaScript syntax.
+2. The game module exports the correct interface.
+3. It launches from the Dompic Party lobby.
+4. It displays the actual lobby players.
+5. All game actions work correctly.
+6. Game results are calculated correctly.
+7. Lobby points are awarded correctly.
+8. No points are awarded when scoring is disabled.
+9. Returning to the lobby works.
+10. Restarting or replaying works.
+11. The layout works on mobile and desktop.
+12. No timers, audio or event listeners remain running after the game closes.
+
+Actually test gameplay. Do not claim that something works merely because the code looks correct.
+
+## 9. GITHUB INSTRUCTIONS
+
+The repository is:
+
+`Dompinator/DompicParty`
+
+Default branch: `main`
+
+When GitHub access is available:
+
+1. Inspect the existing repository before making changes.
+2. Read the current `game/catalog.json` and existing game modules.
+3. Create the new JavaScript game file.
+4. Add its matching PNG image.
+5. Register the game in `game/catalog.json`.
+6. Verify all paths and filenames.
+7. Commit and push every update to `main`.
+8. Verify that the pushed files actually exist.
+
+Never overwrite existing games or unrelated files.
+
+If GitHub access is unavailable, provide the complete contents of
