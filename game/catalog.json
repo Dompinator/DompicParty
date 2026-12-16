@@ -10,7 +10,8 @@
       "scoring": "round-winner",
       "points": "Round winner earns 1 Lobby point.",
       "icon": "♟",
-      "file": "chess.js"
+      "file": "chess.js",
+      "image": "chess.png"
     },
     {
       "id": "dompic-tower",
