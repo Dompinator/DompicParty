@@ -182,11 +182,11 @@ export default {
         const winnerColor = chess.turn() === "w" ? "b" : "w";
         const winner = winnerColor === "w" ? currentPair()[0] : currentPair()[1];
         finishMatch(winner, "Checkmate — " + winner.name + " wins this match.", false);
+      } else if (chess.isStalemate()) {
+        finishMatch(null, "Draw — stalemate. No legal moves remain.", true);
       } else if (chess.isDraw()) {
         let reason = "The game is a draw.";
-        if (chess.isStalemate()) reason = "Stalemate — no legal moves remain.";
-        else if (chess.isThreefoldRepetition()) reason = "Draw — threefold repetition.";
-        else if (chess.isInsufficientMaterial()) reason = "Draw — insufficient material.";
+        if (chess.isInsufficientMaterial()) reason = "Draw — insufficient material.";
         else if (chess.isDrawByFiftyMoves()) reason = "Draw — 50-move rule.";
         finishMatch(null, reason, true);
       }
@@ -373,6 +373,10 @@ export default {
             { label: "Return to lobby", action: closeGame }
           ]);
         }
+      } else if (chess.isThreefoldRepetition()) {
+        showResult("Draw available", "The same position has occurred three times. A player may claim a draw.", [
+          { label: "Claim draw", primary: true, action: function () { finishMatch(null, "Draw — threefold repetition claimed.", true); } }
+        ]);
       }
     }
 
