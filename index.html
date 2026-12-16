@@ -1045,8 +1045,8 @@
             returnToLobby: function () { renderSelectedGame(); }
           });
         } catch (error) {
-          message.textContent = "This game does not have a playable module yet. Its individual file should be game/" + selectedGame.file + ".";
-          console.info("Dompic Party game module is not ready:", error);
+          message.textContent = "Could not start " + selectedGame.name + ": " + (error && error.message ? error.message : "unknown error") + ".";
+          console.error("Dompic Party game startup failed:", error);
         } finally {
           start.disabled = false;
           start.textContent = "Open game";
