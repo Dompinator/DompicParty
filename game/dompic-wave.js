@@ -455,10 +455,11 @@ export default {
 
         if (nextValue !== null) {
           event.preventDefault();
+          const wasTuning = keyTuning;
           setGuessFrequency(nextValue);
           keyTuning = true;
           sweepRequested = true;
-          startSweepTone();
+          if (!wasTuning) startSweepTone();
         }
       });
       bind(dial, "keyup", function (event) {
