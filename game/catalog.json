@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "games": [
+    {
+      "id": "chess",
+      "name": "Chess",
+      "category": "Strategy",
+      "description": "Classic chess. For bigger groups, players advance through winner-versus-winner tournament rounds.",
+      "players": "2–32",
+      "scoring": "round-winner",
+      "points": "Round winner earns 1 Lobby point.",
+      "icon": "♟",
+      "file": "chess.js"
+    },
+    {
+      "id": "dompic-tower",
+      "name": "DompicTower",
+      "category": "Physical",
+      "description": "A Jenga-style tower challenge. One round; the player who loses loses the game.",
+      "players": "2–8",
+      "scoring": "none",
+      "points": "No Lobby points.",
+      "icon": "▥",
+      "file": "dompic-tower.js"
+    },
+    {
+      "id": "dompic-wave",
+      "name": "DompicWave",
+      "category": "Music",
+      "description": "Listen to a sound and identify which musical note you heard.",
+      "players": "2–20",
+      "scoring": "round-winner",
+      "points": "Each round winner earns 1 Lobby point.",
+      "icon": "♫",
+      "file": "dompic-wave.js"
+    },
+    {
+      "id": "dompic-frequency",
+      "name": "DompicFrequency",
+      "category": "Music",
+      "description": "Hear a note or frequency and choose the closest matching frequency.",
+      "players": "2–20",
+      "scoring": "round-winner",
+      "points": "Each round winner earns 1 Lobby point.",
+      "icon": "〰",
+      "file": "dompic-frequency.js"
+    },
+    {
+      "id": "imposter",
+      "name": "Imposter",
+      "category": "Social",
+      "description": "The classic social deduction game. Find the imposter.",
+      "players": "3–20",
+      "scoring": "none",
+      "points": "No Lobby points.",
+      "icon": "◉",
+      "file": "imposter.js"
+    }
+  ]
+}
