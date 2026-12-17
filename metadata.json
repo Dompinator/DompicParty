@@ -1,0 +1,6 @@
+{
+  "name": "DompicPARTY",
+  "description": "Host a multiplayer party lobby, invite friends with a room code, and compete across five live minigames with 5/3/1 placement points and round wins.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
