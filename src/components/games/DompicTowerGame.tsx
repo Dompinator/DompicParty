@@ -46,7 +46,11 @@ export function DompicTowerGame({ lobby, game, clientId, send }: DompicTowerGame
       clientId={clientId}
       gameTitle="DompicTower"
       roundNumber={game.roundNumber}
-      subtitle="Pull blocks from lower rows to stack higher. Topple the tower and you lose; last safe builder earns +1 Win."
+      totalRounds={game.totalRounds}
+      matchScores={game.matchScores}
+      matchPodium={game.matchPodium}
+      scoreUnitLabel="round pts"
+      subtitle="5-round match: pull lower blocks without tipping the tower. Highest match score on Round 5 Podium earns +1 Win."
       showHostRoundControls={game.phase === 'collapsed'}
       send={send}
     >
@@ -180,10 +184,10 @@ export function DompicTowerGame({ lobby, game, clientId, send }: DompicTowerGame
               <div className="mt-4 rounded-xl border border-[#ff65ad]/35 bg-[#ff65ad]/12 p-4">
                 <div className="flex items-center gap-2 text-sm font-bold text-white">
                   <AlertTriangle className="h-4 w-4 text-[#ff9acb]" />
-                  {winnerPlayer?.name || 'Winner'} earns +1 Win
+                  {winnerPlayer?.name || 'Winner'} takes Round {game.roundNumber}/{game.totalRounds}
                 </div>
                 <p className="mt-1 text-xs text-[#d6c9e2]">
-                  {loserPlayer?.name} knocked down the tower. {winnerPlayer?.name} was the last safe builder.
+                  {loserPlayer?.name} knocked down the tower. {winnerPlayer?.name} earns +1 match point toward the Round {game.totalRounds} Podium.
                 </p>
               </div>
             )}

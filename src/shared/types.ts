@@ -1,10 +1,16 @@
+import type {
+  CustomGameDefinition,
+  CustomGameRuntimeState,
+} from './customGameTypes.ts';
+
 export type GameId =
   | 'chess'
   | 'dompic-wave'
   | 'dompic-frequency'
   | 'dompic-tower'
   | 'imposter'
-  | 'i-betcha';
+  | 'i-betcha'
+  | 'custom';
 
 export interface GameCatalogEntry {
   id: GameId;
@@ -40,6 +46,14 @@ export interface RoundAward {
   detail?: string;
 }
 
+export interface MatchPodiumEntry {
+  playerId: string;
+  playerName: string;
+  placement: number;
+  matchScore: number;
+  winAwarded: number;
+}
+
 export interface RoundSummary {
   id: string;
   gameId: GameId;
@@ -70,6 +84,7 @@ export interface ChessMatch {
 export interface ChessGameState {
   gameId: 'chess';
   roundNumber: number;
+  totalRounds: 1;
   phase: 'playing' | 'results';
   bracketRound: number;
   activeMatches: ChessMatch[];
@@ -90,6 +105,9 @@ export interface WaveGuess {
 export interface DompicWaveGameState {
   gameId: 'dompic-wave';
   roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
   phase: 'active' | 'results';
   targetFrequency: number;
   submittedPlayerIds: string[];
@@ -111,6 +129,9 @@ export interface FrequencyPick {
 export interface DompicFrequencyGameState {
   gameId: 'dompic-frequency';
   roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
   phase: 'active' | 'results';
   targetMidi: number;
   targetNote: string;
@@ -129,6 +150,9 @@ export interface TowerLayer {
 export interface DompicTowerGameState {
   gameId: 'dompic-tower';
   roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
   phase: 'playing' | 'collapsed';
   layers: TowerLayer[];
   turnOrder: string[];
@@ -157,6 +181,9 @@ export interface ImposterClue {
 export interface ImposterGameState {
   gameId: 'imposter';
   roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
   phase: 'reveal' | 'clues' | 'vote' | 'results';
   category: string;
   // Personalized per-viewer map: only reveals secretWord for viewer's crewmate slots
@@ -196,6 +223,9 @@ export interface BetchaPayout {
 export interface IBetchaGameState {
   gameId: 'i-betcha';
   roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
   phase: 'answering' | 'betting' | 'results';
   prompt: string;
   unit: string;
@@ -209,13 +239,37 @@ export interface IBetchaGameState {
   payouts: BetchaPayout[]; // empty until results
 }
 
+// --- Custom Sandbox Game State ---
+export interface CustomPendingCodeAction {
+  id: string;
+  kind: 'button' | 'input' | 'player_pick';
+  playerId: string;
+  playerName: string;
+  buttonLabel?: string;
+  value?: string;
+  targetPlayerId?: string;
+}
+
+export interface CustomActiveGameState {
+  gameId: 'custom';
+  customGameId: string;
+  roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
+  definition: CustomGameDefinition;
+  runtime: CustomGameRuntimeState;
+  pendingActions?: CustomPendingCodeAction[];
+}
+
 export type ActiveGameState =
   | ChessGameState
   | DompicWaveGameState
   | DompicFrequencyGameState
   | DompicTowerGameState
   | ImposterGameState
-  | IBetchaGameState;
+  | IBetchaGameState
+  | CustomActiveGameState;
 
 export interface PublicRoomSummary {
   code: string;
@@ -237,6 +291,7 @@ export interface LobbyState {
   hostClientId: string;
   players: Player[];
   selectedGameId: GameId;
+  selectedCustomGameId?: string | null;
   activeGame: ActiveGameState | null;
   lastRoundSummary: RoundSummary | null;
   roundHistory: RoundSummary[];
@@ -247,7 +302,8 @@ export type ServerMessage =
   | { type: 'lobby:state'; lobby: LobbyState; clientId: string }
   | { type: 'lobby:error'; message: string }
   | { type: 'lobby:left' }
-  | { type: 'rooms:list'; rooms: PublicRoomSummary[] };
+  | { type: 'rooms:list'; rooms: PublicRoomSummary[] }
+  | { type: 'custom:list'; games: CustomGameDefinition[] };
 
 export type ClientMessage =
   | {
@@ -263,11 +319,14 @@ export type ClientMessage =
   | { type: 'lobby:rejoin'; code: string; clientId: string }
   | { type: 'lobby:leave' }
   | { type: 'rooms:subscribe' }
+  | { type: 'custom:list' }
+  | { type: 'custom:publish'; game: CustomGameDefinition }
+  | { type: 'custom:delete'; customGameId: string }
   | { type: 'lobby:update_security'; isPublic?: boolean; password: string | null }
   | { type: 'lobby:add_local_player'; name: string }
   | { type: 'lobby:remove_player'; playerId: string }
-  | { type: 'lobby:select_game'; gameId: GameId }
-  | { type: 'game:start'; gameId: GameId }
+  | { type: 'lobby:select_game'; gameId: GameId; customGameId?: string }
+  | { type: 'game:start'; gameId: GameId; customGameId?: string }
   | { type: 'game:next_round' }
   | { type: 'game:return_to_lobby' }
   | { type: 'chess:move'; matchId: string; from: string; to: string; promotion?: string }
@@ -281,4 +340,13 @@ export type ClientMessage =
   | { type: 'imposter:skip_to_vote' }
   | { type: 'imposter:cast_vote'; voterId: string; suspectId: string }
   | { type: 'betcha:answer'; playerId: string; value: number }
-  | { type: 'betcha:bet'; playerId: string; bets: Record<string, number> };
+  | { type: 'betcha:bet'; playerId: string; bets: Record<string, number> }
+  | {
+      type: 'custom:action';
+      event:
+        | { kind: 'button'; playerId: string; buttonLabel: string }
+        | { kind: 'input'; playerId: string; value: string }
+        | { kind: 'player_pick'; playerId: string; targetPlayerId: string };
+    }
+  | { type: 'custom:code_sync'; runtime: CustomGameRuntimeState };
+

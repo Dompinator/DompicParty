@@ -1,23 +1,61 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { DiscoverView } from './components/DiscoverView';
+import { GameBrowserView } from './components/GameBrowserView';
 import { Header } from './components/Header';
-import { HomeView } from './components/HomeView';
 import { LobbyModal } from './components/LobbyModal';
 import { LobbyView } from './components/LobbyView';
+import { ProfileView } from './components/ProfileView';
+import { SandboxGate } from './components/SandboxGate';
+import { Sidebar, type MainMenuTab } from './components/Sidebar';
 import { ChessGame } from './components/games/ChessGame';
+import { CustomGameView } from './components/games/CustomGameView';
 import { DompicFrequencyGame } from './components/games/DompicFrequencyGame';
 import { DompicTowerGame } from './components/games/DompicTowerGame';
 import { DompicWaveGame } from './components/games/DompicWaveGame';
 import { IBetchaGame } from './components/games/IBetchaGame';
 import { ImposterGame } from './components/games/ImposterGame';
+import { SandboxView } from './components/sandbox/SandboxView';
+import { useAuth } from './hooks/useAuth';
 import { useLobbySocket } from './hooks/useLobbySocket';
+import type { CustomGameDefinition } from './shared/customGameTypes';
 import type { PublicRoomSummary } from './shared/types';
 import { partyAudio } from './utils/audio';
 
 export default function App() {
-  const { clientId, lobby, publicRooms, error, clearError, send } = useLobbySocket();
+  const {
+    user,
+    profile,
+    communityGames,
+    publishCommunityGame,
+    refreshCommunityGames,
+  } = useAuth();
+  const {
+    clientId,
+    lobby,
+    publicRooms,
+    customGames: serverCustomGames,
+    connected,
+    staticMode,
+    error,
+    clearError,
+    send,
+  } = useLobbySocket();
+
+  const [activeTab, setActiveTab] = useState<MainMenuTab>('discover');
   const [modalMode, setModalMode] = useState<'create' | 'join' | null>(null);
   const [selectedRoom, setSelectedRoom] = useState<PublicRoomSummary | null>(null);
   const [inviteCode, setInviteCode] = useState('');
+  const [sandboxState, setSandboxState] = useState<{
+    open: boolean;
+    editGame: CustomGameDefinition | null;
+  }>({ open: false, editGame: null });
+
+  const mergedCommunityGames = useMemo(() => {
+    const map = new Map<string, CustomGameDefinition>();
+    for (const cg of communityGames) map.set(cg.id, cg);
+    for (const cg of serverCustomGames) map.set(cg.id, cg);
+    return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+  }, [communityGames, serverCustomGames]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -41,7 +79,19 @@ export default function App() {
 
   const handleLeaveLobby = () => {
     partyAudio.stopAll();
+    setSandboxState({ open: false, editGame: null });
     send({ type: 'lobby:leave' });
+  };
+
+  const handlePublishFromSandbox = async (
+    published: CustomGameDefinition,
+  ): Promise<CustomGameDefinition> => {
+    const saved = await publishCommunityGame(published);
+    send({ type: 'custom:publish', game: saved });
+    if (lobby && lobby.hostClientId === clientId) {
+      send({ type: 'lobby:select_game', gameId: 'custom', customGameId: saved.id });
+    }
+    return saved;
   };
 
   const renderActiveGame = () => {
@@ -60,49 +110,159 @@ export default function App() {
         return <ImposterGame lobby={lobby} game={game} clientId={clientId} send={send} />;
       case 'i-betcha':
         return <IBetchaGame lobby={lobby} game={game} clientId={clientId} send={send} />;
+      case 'custom':
+        return <CustomGameView lobby={lobby} game={game} clientId={clientId} send={send} />;
     }
   };
 
+  const creatorName =
+    profile?.displayName ||
+    user?.displayName ||
+    lobby?.players.find((p) => p.ownerClientId === clientId && !p.isLocalExtra)?.name ||
+    'Creator';
+
+  const openHostDialog = () => {
+    clearError();
+    setSelectedRoom(null);
+    setModalMode('create');
+  };
+
+  const openSandboxWithOptionalGame = (editGame?: CustomGameDefinition | null) => {
+    if (lobby) {
+      setSandboxState({ open: true, editGame: editGame || null });
+    } else {
+      setSandboxState({ open: false, editGame: editGame || null });
+      setActiveTab('sandbox');
+    }
+  };
+
+  // In-Lobby & Lobby-Sandbox Full-Screen Layout
+  if (lobby) {
+    return (
+      <div id="top" className="min-h-dvh flex flex-col">
+        <Header
+          inLobby
+          roomCode={lobby.code}
+          onLogoClick={() => {
+            setSandboxState({ open: false, editGame: null });
+            handleLeaveLobby();
+          }}
+          onLeaveLobby={handleLeaveLobby}
+        />
+
+        {sandboxState.open ? (
+          user ? (
+            <SandboxView
+              initialGame={sandboxState.editGame}
+              authorName={creatorName}
+              onPublish={handlePublishFromSandbox}
+              onBack={() => {
+                partyAudio.stopAll();
+                setSandboxState({ open: false, editGame: null });
+              }}
+            />
+          ) : (
+            <div className="p-4">
+              <div className="mx-auto max-w-[720px]">
+                <button
+                  type="button"
+                  onClick={() => setSandboxState({ open: false, editGame: null })}
+                  className="mb-2 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  Back to Lobby
+                </button>
+              </div>
+              <SandboxGate />
+            </div>
+          )
+        ) : lobby.activeGame ? (
+          renderActiveGame()
+        ) : (
+          <LobbyView
+            lobby={lobby}
+            clientId={clientId}
+            serverCustomGames={serverCustomGames}
+            communityGames={communityGames}
+            error={error}
+            send={send}
+            onOpenSandbox={(editGame) => openSandboxWithOptionalGame(editGame)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  // Main Menu Layout with Persistent Left Sidebar (Discover, Sandbox, Game Browser, Profile)
   return (
-    <div id="top" className="min-h-dvh flex flex-col">
-      <Header
-        inLobby={Boolean(lobby)}
-        roomCode={lobby?.code}
-        onLogoClick={() => {
-          if (lobby) handleLeaveLobby();
+    <div id="top" className="min-h-dvh flex flex-col md:flex-row">
+      <Sidebar
+        activeTab={activeTab}
+        onSelectTab={(tab) => {
+          partyAudio.stopAll();
+          if (tab !== 'sandbox') {
+            setSandboxState({ open: false, editGame: null });
+          }
+          setActiveTab(tab);
         }}
-        onLeaveLobby={handleLeaveLobby}
       />
 
-      {!lobby ? (
-        <HomeView
-          publicRooms={publicRooms}
-          onOpenHost={() => {
-            clearError();
-            setSelectedRoom(null);
-            setModalMode('create');
-          }}
-          onSelectPublicRoom={(room) => {
-            clearError();
-            setSelectedRoom(room);
-            setInviteCode(room.code);
-            setModalMode('join');
-          }}
-          onOpenCodeJoin={(code = '') => {
-            clearError();
-            setSelectedRoom(null);
-            setInviteCode(code);
-            setModalMode('join');
-          }}
-          onRefreshRooms={() => {
-            send({ type: 'rooms:subscribe' });
-          }}
-        />
-      ) : lobby.activeGame ? (
-        renderActiveGame()
-      ) : (
-        <LobbyView lobby={lobby} clientId={clientId} error={error} send={send} />
-      )}
+      <div className="min-w-0 flex-1">
+        {activeTab === 'discover' && (
+          <DiscoverView
+            publicRooms={publicRooms}
+            staticMode={staticMode}
+            connected={connected}
+            onOpenHost={openHostDialog}
+            onSelectPublicRoom={(room) => {
+              clearError();
+              setSelectedRoom(room);
+              setInviteCode(room.code);
+              setModalMode('join');
+            }}
+            onOpenCodeJoin={(code = '') => {
+              clearError();
+              setSelectedRoom(null);
+              setInviteCode(code);
+              setModalMode('join');
+            }}
+            onRefreshRooms={() => {
+              send({ type: 'rooms:subscribe' });
+            }}
+          />
+        )}
+
+        {activeTab === 'sandbox' &&
+          (user ? (
+            <SandboxView
+              key={sandboxState.editGame?.id || 'draft'}
+              initialGame={sandboxState.editGame}
+              authorName={creatorName}
+              onPublish={handlePublishFromSandbox}
+              onBack={() => {
+                partyAudio.stopAll();
+                setSandboxState({ open: false, editGame: null });
+                setActiveTab('discover');
+              }}
+            />
+          ) : (
+            <SandboxGate />
+          ))}
+
+        {activeTab === 'browser' && (
+          <GameBrowserView
+            communityGames={mergedCommunityGames}
+            onRefreshCommunity={() => {
+              void refreshCommunityGames();
+            }}
+            onOpenHost={openHostDialog}
+            onOpenInSandbox={(cg) => openSandboxWithOptionalGame(cg)}
+          />
+        )}
+
+        {activeTab === 'profile' && (
+          <ProfileView onOpenSandbox={(cg) => openSandboxWithOptionalGame(cg)} />
+        )}
+      </div>
 
       <LobbyModal
         mode={modalMode}

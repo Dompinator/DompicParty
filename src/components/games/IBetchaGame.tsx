@@ -118,7 +118,11 @@ export function IBetchaGame({ lobby, game, clientId, send }: IBetchaGameProps) {
       clientId={clientId}
       gameTitle="I betcha!"
       roundNumber={game.roundNumber}
-      subtitle="Guess the missing fact number, then bet up to $1,000 per round on whoever you think is closest."
+      totalRounds={game.totalRounds}
+      matchScores={game.matchScores}
+      matchPodium={game.matchPodium}
+      scoreUnitLabel="pts"
+      subtitle="5-round match: guess the missing number, bet up to $1,000 per round, and take the Round 5 Podium for +1 Win."
       showHostRoundControls={game.phase === 'results'}
       send={send}
     >
@@ -398,7 +402,7 @@ export function IBetchaGame({ lobby, game, clientId, send }: IBetchaGameProps) {
                 {lobby.lastRoundSummary?.headline || 'Round Payouts'}
               </h3>
               <p className="mt-0.5 text-xs text-[#a99fb3]">
-                Ranked by ending round cash (5 / 3 / 1 pts + 1 Win for 1st)
+                Ranked by ending round cash (5 / 3 / 1 pts · Round {game.totalRounds} Podium earns +1 Win)
               </p>
             </div>
 

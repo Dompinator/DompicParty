@@ -1,41 +1,76 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  Blocks,
   Check,
-  ChevronRight,
+  Code2,
   Copy,
+  Gamepad2,
   Globe,
   Link2,
   Lock,
   LockOpen,
+  Pencil,
   Play,
   UserPlus,
   X,
 } from 'lucide-react';
-import { GAME_CATALOG, getGameCatalogEntry } from '../shared/games';
+import type { CustomGameDefinition } from '../shared/customGameTypes';
+import { getGameCatalogEntry } from '../shared/games';
 import type { ClientMessage, GameId, LobbyState } from '../shared/types';
 import { GameCover } from './GameCover';
 import { LeaderboardPanel } from './LeaderboardPanel';
+import { LobbyGamesModal } from './LobbyGamesModal';
 
 interface LobbyViewProps {
   lobby: LobbyState;
   clientId: string;
+  serverCustomGames: CustomGameDefinition[];
+  communityGames: CustomGameDefinition[];
   error: string | null;
   send: (msg: ClientMessage) => void;
+  onOpenSandbox: (editGame?: CustomGameDefinition) => void;
 }
 
-export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
+export function LobbyView({
+  lobby,
+  clientId,
+  serverCustomGames,
+  communityGames,
+  error,
+  send,
+  onOpenSandbox,
+}: LobbyViewProps) {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [localName, setLocalName] = useState('');
   const [showAddLocal, setShowAddLocal] = useState(false);
   const [showSecurityPanel, setShowSecurityPanel] = useState(false);
+  const [showGamesModal, setShowGamesModal] = useState(false);
   const [passwordDraft, setPasswordDraft] = useState(lobby.hostPassword || '');
 
   const isHost = lobby.hostClientId === clientId;
-  const selectedGame = getGameCatalogEntry(lobby.selectedGameId);
+
+  // Merge server runtime custom games + Firestore community games without duplicates
+  const allCommunityGames = useMemo(() => {
+    const map = new Map<string, CustomGameDefinition>();
+    for (const cg of communityGames) map.set(cg.id, cg);
+    for (const cg of serverCustomGames) map.set(cg.id, cg);
+    return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
+  }, [communityGames, serverCustomGames]);
+
+  const selectedCustom =
+    lobby.selectedGameId === 'custom'
+      ? allCommunityGames.find((g) => g.id === lobby.selectedCustomGameId) ||
+        allCommunityGames[0] ||
+        null
+      : null;
+  const selectedBuiltIn = getGameCatalogEntry(lobby.selectedGameId);
+
+  const activeName = selectedCustom ? selectedCustom.name : selectedBuiltIn.name;
+  const activeMinPlayers = selectedCustom ? selectedCustom.minPlayers : selectedBuiltIn.minPlayers;
+  const activeMaxPlayers = selectedCustom ? selectedCustom.maxPlayers : selectedBuiltIn.maxPlayers;
   const enoughPlayers =
-    lobby.players.length >= selectedGame.minPlayers &&
-    lobby.players.length <= selectedGame.maxPlayers;
+    lobby.players.length >= activeMinPlayers && lobby.players.length <= activeMaxPlayers;
 
   const copyCode = async () => {
     try {
@@ -49,7 +84,7 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
 
   const copyInviteLink = async () => {
     try {
-      const url = `${window.location.origin}/?room=${lobby.code}`;
+      const url = `${window.location.origin}${window.location.pathname}?room=${lobby.code}`;
       await navigator.clipboard.writeText(url);
       setCopiedLink(true);
       window.setTimeout(() => setCopiedLink(false), 1600);
@@ -81,69 +116,25 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
     setShowSecurityPanel(false);
   };
 
+  const handleSelectCommunityGame = (cg: CustomGameDefinition) => {
+    if (!serverCustomGames.some((s) => s.id === cg.id)) {
+      send({ type: 'custom:publish', game: cg });
+    }
+    send({ type: 'lobby:select_game', gameId: 'custom', customGameId: cg.id });
+  };
+
   return (
-    <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
-      <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)_285px] lg:items-stretch">
-        {/* Discover Games Panel */}
-        <aside
-          id="discover"
-          aria-label="Choose a game"
-          className="flex flex-col rounded-2xl border border-white/10 bg-[#1b1525]/92"
-        >
-          <div className="border-b border-white/10 px-4 py-3.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="font-display text-sm font-bold tracking-wide text-white">Gamemodes</h2>
-              <span className="font-mono text-xs text-[#ff9acb] tabular-nums">
-                {GAME_CATALOG.length} games
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-[#9b8fa8]">
-              {isHost ? 'Select what to play next' : 'Host selects the gamemode'}
-            </p>
-          </div>
-
-          <div className="flex gap-2 overflow-x-auto p-2.5 lg:flex-col lg:overflow-y-auto">
-            {GAME_CATALOG.map((game) => {
-              const selected = game.id === lobby.selectedGameId;
-              return (
-                <button
-                  key={game.id}
-                  type="button"
-                  disabled={!isHost}
-                  onClick={() => send({ type: 'lobby:select_game', gameId: game.id as GameId })}
-                  aria-pressed={selected}
-                  className={`flex min-w-[200px] lg:min-w-0 items-center gap-3 rounded-xl border p-2.5 text-left transition-all duration-150 ease-settle ${
-                    selected
-                      ? 'border-[#ff65ad]/50 bg-[#ff65ad]/12'
-                      : 'border-transparent bg-white/[0.025] hover:bg-white/[0.05]'
-                  } ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
-                >
-                  <GameCover
-                    src={game.coverImage}
-                    alt={`${game.name} cover`}
-                    className="h-11 w-11 shrink-0 rounded-lg border border-white/10"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-white">{game.name}</div>
-                    <div className="mt-0.5 truncate text-[11px] text-[#a99fb3]">
-                      {game.category} · {game.minPlayers}–{game.maxPlayers}p
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-[#7d718a]" />
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-
-        {/* Center Column: Players + Game Stage */}
+    <main className="mx-auto w-full max-w-[1440px] px-4 py-5 sm:px-6">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_305px] lg:items-stretch">
+        {/* Main Column: Players + Game Stage */}
         <section className="flex min-w-0 flex-col gap-4">
           {/* Players & Room Bar */}
           <div className="rounded-2xl border border-white/10 bg-[#1b1525]/92 p-4">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
               <div className="min-w-0">
                 <h2 className="truncate font-display text-sm font-bold text-white">
-                  {lobby.name} · {lobby.players.length} {lobby.players.length === 1 ? 'player' : 'players'}
+                  {lobby.name} · {lobby.players.length}{' '}
+                  {lobby.players.length === 1 ? 'player' : 'players'}
                 </h2>
                 <div className="mt-0.5 text-xs text-[#a99fb3]">
                   Code: <span className="font-mono text-[#ffd2e7]">{lobby.code}</span> ·{' '}
@@ -155,10 +146,23 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setShowGamesModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#ff65ad]/50 bg-[#ff65ad]/16 px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#ff65ad]/26 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Gamepad2 className="h-3.5 w-3.5 text-[#ff9acb]" />
+                  Games ({6 + allCommunityGames.length})
+                </button>
+
+                <button
+                  type="button"
                   onClick={copyCode}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#e7deed] transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {copiedCode ? <Check className="h-3.5 w-3.5 text-[#ff9acb]" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedCode ? (
+                    <Check className="h-3.5 w-3.5 text-[#ff9acb]" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
                   {copiedCode ? 'Copied' : 'Copy Code'}
                 </button>
                 <button
@@ -166,7 +170,11 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
                   onClick={copyInviteLink}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs font-semibold text-[#e7deed] transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {copiedLink ? <Check className="h-3.5 w-3.5 text-[#ff9acb]" /> : <Link2 className="h-3.5 w-3.5" />}
+                  {copiedLink ? (
+                    <Check className="h-3.5 w-3.5 text-[#ff9acb]" />
+                  ) : (
+                    <Link2 className="h-3.5 w-3.5" />
+                  )}
                   {copiedLink ? 'Link Copied' : 'Invite Link'}
                 </button>
                 {isHost && (
@@ -183,7 +191,11 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
                           : 'border-white/12 bg-white/[0.04] text-[#e7deed] hover:bg-white/[0.09]'
                       }`}
                     >
-                      {lobby.hasPassword ? <Lock className="h-3.5 w-3.5" /> : <LockOpen className="h-3.5 w-3.5" />}
+                      {lobby.hasPassword ? (
+                        <Lock className="h-3.5 w-3.5" />
+                      ) : (
+                        <LockOpen className="h-3.5 w-3.5" />
+                      )}
                       Password
                     </button>
                     <button
@@ -204,11 +216,18 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
                   <div className="flex items-center gap-2 text-xs font-semibold text-white">
                     <Globe className="h-3.5 w-3.5 text-[#a77aff]" />
-                    Visibility: {lobby.isPublic ? 'Public (shown in Discover)' : 'Private (code only)'}
+                    Visibility:{' '}
+                    {lobby.isPublic ? 'Public (shown in Discover)' : 'Private (code only)'}
                   </div>
                   <button
                     type="button"
-                    onClick={() => send({ type: 'lobby:update_security', isPublic: !lobby.isPublic, password: lobby.hostPassword ?? null })}
+                    onClick={() =>
+                      send({
+                        type: 'lobby:update_security',
+                        isPublic: !lobby.isPublic,
+                        password: lobby.hostPassword ?? null,
+                      })
+                    }
                     className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1 text-xs font-semibold text-white hover:bg-white/[0.1] cursor-pointer"
                   >
                     Switch to {lobby.isPublic ? 'Private' : 'Public'}
@@ -304,7 +323,10 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
                     >
                       {player.name.charAt(0).toUpperCase()}
                     </div>
-                    <div className="mt-1.5 w-full truncate text-xs font-semibold text-white" title={player.name}>
+                    <div
+                      className="mt-1.5 w-full truncate text-xs font-semibold text-white"
+                      title={player.name}
+                    >
                       {player.name}
                     </div>
                     <div className="mt-0.5 text-[11px] text-[#a99fb3]">
@@ -329,41 +351,94 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
             id="stage"
             className="flex flex-1 flex-col justify-between rounded-2xl border border-white/10 bg-[#1b1525]/92 p-6 md:p-8"
           >
-            <div>
-              <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
-                <GameCover
-                  src={selectedGame.coverImage}
-                  alt={`${selectedGame.name} cover`}
-                  className="h-28 w-28 shrink-0 rounded-2xl border border-white/12"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[#ff9acb]">
-                    {selectedGame.category} · {selectedGame.minPlayers}–{selectedGame.maxPlayers} players ·{' '}
-                    {selectedGame.scoringSummary}
+            {selectedCustom ? (
+              <div>
+                <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+                  <div className="flex h-28 w-28 shrink-0 items-center justify-center rounded-2xl border border-[#a77aff]/40 bg-gradient-to-br from-[#a77aff]/25 to-[#ff65ad]/20 text-[#dfd0ff]">
+                    {selectedCustom.editorMode === 'blocks' ? (
+                      <Blocks className="h-12 w-12" />
+                    ) : (
+                      <Code2 className="h-12 w-12" />
+                    )}
                   </div>
-                  <h1 className="mt-1.5 font-display text-3xl font-extrabold text-white">
-                    {selectedGame.name}
-                  </h1>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#b5a9c2]">
-                    {selectedGame.description}
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#c5a8ff]">
+                      Community · {selectedCustom.category} · {selectedCustom.minPlayers}–
+                      {selectedCustom.maxPlayers} players ·{' '}
+                      {selectedCustom.roundsToWin && selectedCustom.roundsToWin > 1
+                        ? `${selectedCustom.roundsToWin} Rounds Podium`
+                        : '1 Round'}{' '}
+                      · {selectedCustom.hasPoints ? '5/3/1 pts + 1 Win' : '1 Win'}
+                    </div>
+                    <h1 className="mt-1.5 font-display text-3xl font-extrabold text-white">
+                      {selectedCustom.name}
+                    </h1>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#b5a9c2]">
+                      {selectedCustom.description ||
+                        'Custom gamemode built in DompicPARTY Sandbox.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-7 border-t border-white/10 pt-5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs text-[#a99fb3]">
+                    Created by <span className="font-bold text-white">{selectedCustom.createdBy}</span> ·{' '}
+                    Built with{' '}
+                    <span className="font-semibold text-[#ff9acb]">
+                      {selectedCustom.editorMode === 'blocks'
+                        ? `Block Codes (${selectedCustom.sections.length} section${
+                            selectedCustom.sections.length === 1 ? '' : 's'
+                          })`
+                        : 'JavaScript Code Creator'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenSandbox(selectedCustom)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-white hover:bg-white/[0.1] cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-[#a77aff]" />
+                    Edit in Sandbox
+                  </button>
                 </div>
               </div>
+            ) : (
+              <div>
+                <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
+                  <GameCover
+                    src={selectedBuiltIn.coverImage}
+                    alt={`${selectedBuiltIn.name} cover`}
+                    className="h-28 w-28 shrink-0 rounded-2xl border border-white/12"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold text-[#ff9acb]">
+                      DompicORIGINALS · {selectedBuiltIn.category} · {selectedBuiltIn.minPlayers}–
+                      {selectedBuiltIn.maxPlayers} players · {selectedBuiltIn.scoringSummary}
+                    </div>
+                    <h1 className="mt-1.5 font-display text-3xl font-extrabold text-white">
+                      {selectedBuiltIn.name}
+                    </h1>
+                    <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#b5a9c2]">
+                      {selectedBuiltIn.description}
+                    </p>
+                  </div>
+                </div>
 
-              <div className="mt-7 border-t border-white/10 pt-5">
-                <h3 className="text-xs font-bold tracking-wide text-[#e2d8eb]">How to play</h3>
-                <ul className="mt-2.5 space-y-2 text-sm text-[#a99fb3]">
-                  {selectedGame.rules.map((rule, i) => (
-                    <li key={i} className="flex items-start gap-2.5">
-                      <span className="font-mono text-xs font-bold text-[#ff9acb] tabular-nums">
-                        0{i + 1}.
-                      </span>
-                      <span>{rule}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-7 border-t border-white/10 pt-5">
+                  <h3 className="text-xs font-bold tracking-wide text-[#e2d8eb]">How to play</h3>
+                  <ul className="mt-2.5 space-y-2 text-sm text-[#a99fb3]">
+                    {selectedBuiltIn.rules.map((rule, i) => (
+                      <li key={i} className="flex items-start gap-2.5">
+                        <span className="font-mono text-xs font-bold text-[#ff9acb] tabular-nums">
+                          0{i + 1}.
+                        </span>
+                        <span>{rule}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="mt-8 border-t border-white/10 pt-5">
               {error && (
@@ -377,31 +452,53 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
 
               {!enoughPlayers && (
                 <p className="mb-3 text-xs text-[#ffd184]">
-                  {selectedGame.name} requires {selectedGame.minPlayers} to {selectedGame.maxPlayers}{' '}
-                  players (currently {lobby.players.length}). Share the invite link or add a local slot above.
+                  {activeName} requires {activeMinPlayers} to {activeMaxPlayers} players (currently{' '}
+                  {lobby.players.length}). Share the invite link or add a local slot above.
                 </p>
               )}
 
               <div className="flex flex-wrap items-center justify-between gap-4">
-                {isHost ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  {isHost ? (
+                    <button
+                      type="button"
+                      disabled={!enoughPlayers}
+                      onClick={() =>
+                        selectedCustom
+                          ? send({
+                              type: 'game:start',
+                              gameId: 'custom',
+                              customGameId: selectedCustom.id,
+                            })
+                          : send({ type: 'game:start', gameId: selectedBuiltIn.id })
+                      }
+                      className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#ff65ad] to-[#ff9acb] px-6 py-3 text-sm font-extrabold text-[#28101d] transition-transform duration-150 ease-settle hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      Start {activeName}
+                    </button>
+                  ) : (
+                    <div className="text-sm font-medium text-[#c5b9d1]">
+                      Waiting for the host to launch {activeName}…
+                    </div>
+                  )}
+
                   <button
                     type="button"
-                    disabled={!enoughPlayers}
-                    onClick={() => send({ type: 'game:start', gameId: selectedGame.id })}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#ff65ad] to-[#ff9acb] px-6 py-3 text-sm font-extrabold text-[#28101d] transition-transform duration-150 ease-settle hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+                    onClick={() => setShowGamesModal(true)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-white/[0.09] whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Play className="h-4 w-4 fill-current" />
-                    Start {selectedGame.name}
+                    <Gamepad2 className="h-4 w-4 text-[#ff9acb]" />
+                    Games
                   </button>
-                ) : (
-                  <div className="text-sm font-medium text-[#c5b9d1]">
-                    Waiting for the host to launch {selectedGame.name}…
-                  </div>
-                )}
+                </div>
 
                 {lobby.lastRoundSummary && (
                   <div className="text-xs text-[#a99fb3]">
-                    Last round: <span className="font-semibold text-white">{lobby.lastRoundSummary.headline}</span>
+                    Last round:{' '}
+                    <span className="font-semibold text-white">
+                      {lobby.lastRoundSummary.headline}
+                    </span>
                   </div>
                 )}
               </div>
@@ -412,6 +509,20 @@ export function LobbyView({ lobby, clientId, error, send }: LobbyViewProps) {
         {/* Leaderboard */}
         <LeaderboardPanel players={lobby.players} roundHistory={lobby.roundHistory} />
       </div>
+
+      <LobbyGamesModal
+        open={showGamesModal}
+        isHost={isHost}
+        selectedGameId={lobby.selectedGameId}
+        selectedCustomGameId={selectedCustom?.id}
+        communityGames={allCommunityGames}
+        onClose={() => setShowGamesModal(false)}
+        onSelectOriginal={(gameId) =>
+          send({ type: 'lobby:select_game', gameId: gameId as GameId })
+        }
+        onSelectCommunity={handleSelectCommunityGame}
+        onOpenSandbox={() => onOpenSandbox()}
+      />
     </main>
   );
 }

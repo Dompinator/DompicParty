@@ -69,9 +69,10 @@ export function LeaderboardPanel({ players, roundHistory }: LeaderboardPanelProp
       <div className="border-t border-white/10 p-3.5 text-xs leading-relaxed text-[#9f93ac]">
         <div className="font-semibold text-[#e6dceb]">Scoring rules</div>
         <p className="mt-1">
-          Every round winner gets <span className="text-[#ff9acb]">+1 Win</span>. Point games award{' '}
-          <span className="text-white">5</span> / <span className="text-white">3</span> /{' '}
-          <span className="text-white">1</span> pts for 1st, 2nd, and 3rd.
+          Round games award <span className="text-[#ff9acb]">+1 Win</span> to the{' '}
+          <span className="text-white">5-Round Podium</span> winner (and{' '}
+          <span className="text-white">5/3/1</span> pts per round). Chess awards{' '}
+          <span className="text-[#ff9acb]">+1 Win</span> each tournament.
         </p>
 
         {roundHistory.length > 0 && (

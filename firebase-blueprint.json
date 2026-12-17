@@ -1,0 +1,184 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated DompicPARTY creator and player profile containing account PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Creator display name shown on profile and created games",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Private account email address (owner-only)",
+          "maxLength": 160
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Avatar image URL",
+          "maxLength": 512
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short creator tagline",
+          "maxLength": 200
+        },
+        "gamesCreated": {
+          "type": "integer",
+          "description": "Count of custom gamemodes published by this user"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of account creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoURL",
+        "bio",
+        "gamesCreated",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityGame": {
+      "title": "CommunityGame",
+      "description": "User-created Sandbox gamemode (No-Code Block Codes or Code Creator JavaScript).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Gamemode document ID",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Gamemode display title",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "category": {
+          "type": "string",
+          "description": "Gamemode genre/category label",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "description": {
+          "type": "string",
+          "description": "Rules summary and pitch",
+          "maxLength": 280
+        },
+        "minPlayers": {
+          "type": "integer",
+          "description": "Minimum players required (1-20)"
+        },
+        "maxPlayers": {
+          "type": "integer",
+          "description": "Maximum players supported (2-32)"
+        },
+        "hasPoints": {
+          "type": "boolean",
+          "description": "Whether 5/3/1 placement points are awarded"
+        },
+        "roundsToWin": {
+          "type": "integer",
+          "description": "Number of rounds per match podium (1-10)"
+        },
+        "editorMode": {
+          "type": "string",
+          "enum": ["blocks", "code"],
+          "description": "Sandbox authoring mode"
+        },
+        "sections": {
+          "type": "array",
+          "description": "Scratch-style block sections array (max 20 sections)"
+        },
+        "code": {
+          "type": "string",
+          "description": "Sandboxed JavaScript source code",
+          "maxLength": 24000
+        },
+        "createdBy": {
+          "type": "string",
+          "description": "Non-PII public creator display name",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Immutable Firebase Auth UID of the creator",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether visible in Community Game Browser & Lobby Picker"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial publish"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "description",
+        "minPlayers",
+        "maxPlayers",
+        "hasPoints",
+        "roundsToWin",
+        "editorMode",
+        "sections",
+        "code",
+        "createdBy",
+        "authorUid",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only private user profile records with strict PII isolation."
+    },
+    "/communityGames/{gameId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityGame"
+      },
+      "description": "Published Community gamemodes created in the authenticated Sandbox."
+    }
+  }
+}

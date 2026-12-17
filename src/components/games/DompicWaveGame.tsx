@@ -151,7 +151,11 @@ export function DompicWaveGame({ lobby, game, clientId, send }: DompicWaveGamePr
       clientId={clientId}
       gameTitle="DompicWave"
       roundNumber={game.roundNumber}
-      subtitle="The hidden tone plays once — no replay. Tune the dial by ear and lock in your guess."
+      totalRounds={game.totalRounds}
+      matchScores={game.matchScores}
+      matchPodium={game.matchPodium}
+      scoreUnitLabel="pts"
+      subtitle="5-round audio duel: the hidden tone plays once (no replay). Top the Round 5 Podium for +1 Win."
       showHostRoundControls={game.phase === 'results'}
       send={send}
     >

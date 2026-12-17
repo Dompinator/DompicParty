@@ -11,6 +11,7 @@ import type {
   ChessGameState,
   ChessMatch,
   ClientMessage,
+  CustomActiveGameState,
   DompicFrequencyGameState,
   DompicTowerGameState,
   DompicWaveGameState,
@@ -18,6 +19,7 @@ import type {
   IBetchaGameState,
   ImposterGameState,
   LobbyState,
+  MatchPodiumEntry,
   Player,
   PublicRoomSummary,
   RoundAward,
@@ -25,6 +27,12 @@ import type {
   ServerMessage,
   TowerLayer,
 } from './src/shared/types.ts';
+import type { CustomGameDefinition, CustomGameRuntimeState } from './src/shared/customGameTypes.ts';
+import {
+  createInitialCustomRuntime,
+  createStarterBlockGame,
+  dispatchCustomBlockEvent,
+} from './src/shared/blockRuntime.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,10 +69,19 @@ interface ServerSecretState {
   };
 }
 
+interface MatchSeriesState {
+  gameKey: string;
+  roundNumber: number;
+  totalRounds: number;
+  scores: Record<string, number>;
+  tieBreakers: Record<string, number>;
+}
+
 interface InternalLobby {
   state: LobbyState;
   password: string | null;
   secrets: ServerSecretState;
+  matchSeries: MatchSeriesState | null;
 }
 
 interface ClientConnection {
@@ -75,6 +92,12 @@ interface ClientConnection {
 
 const lobbies = new Map<string, InternalLobby>();
 const clients = new Set<ClientConnection>();
+const publishedCustomGames = new Map<string, CustomGameDefinition>();
+
+// Seed one ready-to-play example custom game so creators and lobbies have a template right away
+const starterCustomGame = createStarterBlockGame('Dompic');
+starterCustomGame.id = 'custom-starter-speedtap';
+publishedCustomGames.set(starterCustomGame.id, starterCustomGame);
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const MIN_PIANO_MIDI = 21; // A0
@@ -199,7 +222,33 @@ const GAME_NAMES: Record<GameId, string> = {
   'dompic-tower': 'DompicTower',
   imposter: 'Imposter',
   'i-betcha': 'I betcha!',
+  custom: 'Custom Game',
 };
+
+const MATCH_TOTAL_ROUNDS: Record<Exclude<GameId, 'custom'>, number> = {
+  chess: 1,
+  'dompic-wave': 5,
+  'dompic-frequency': 5,
+  'dompic-tower': 5,
+  imposter: 5,
+  'i-betcha': 5,
+};
+
+function getCustomGamesList(): CustomGameDefinition[] {
+  return Array.from(publishedCustomGames.values()).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function broadcastCustomGames() {
+  const games = getCustomGamesList();
+  for (const conn of clients) {
+    sendToClient(conn.ws, { type: 'custom:list', games });
+  }
+}
+
+function getActiveGameDisplayName(game: ActiveGameState): string {
+  if (game.gameId === 'custom') return game.definition.name;
+  return GAME_NAMES[game.gameId];
+}
 
 function getPublicRooms(): PublicRoomSummary[] {
   const list: PublicRoomSummary[] = [];
@@ -214,7 +263,7 @@ function getPublicRooms(): PublicRoomSummary[] {
       maxPlayers: 20,
       hasPassword: Boolean(internal.password),
       activeGameName: internal.state.activeGame
-        ? GAME_NAMES[internal.state.activeGame.gameId]
+        ? getActiveGameDisplayName(internal.state.activeGame)
         : null,
       createdAt: internal.state.createdAt,
     });
@@ -278,9 +327,168 @@ function recordRoundSummary(
   internal.state.roundHistory = [summary, ...internal.state.roundHistory].slice(0, 25);
 }
 
+function ensureMatchSeries(
+  internal: InternalLobby,
+  gameKey: string,
+  totalRounds: number,
+  forceReset: boolean,
+): MatchSeriesState {
+  const existing = internal.matchSeries;
+  let roundNumber = 1;
+
+  if (!forceReset && existing && existing.gameKey === gameKey) {
+    if (existing.roundNumber < existing.totalRounds) {
+      existing.roundNumber += 1;
+      return existing;
+    }
+    // Completed previous 5-round series -> restart fresh series
+    roundNumber = 1;
+  }
+
+  const scores: Record<string, number> = {};
+  const tieBreakers: Record<string, number> = {};
+  for (const p of internal.state.players) {
+    scores[p.id] = 0;
+    tieBreakers[p.id] = 0;
+  }
+
+  const created: MatchSeriesState = {
+    gameKey,
+    roundNumber,
+    totalRounds,
+    scores,
+    tieBreakers,
+  };
+  internal.matchSeries = created;
+  return created;
+}
+
+function finalizeMultiRoundOutcome(
+  internal: InternalLobby,
+  game: Exclude<ActiveGameState, ChessGameState>,
+  gameId: GameId,
+  gameName: string,
+  rawRoundAwards: RoundAward[],
+  matchPointUpdates: Record<string, number>,
+  tieBreakerUpdates: Record<string, number>,
+  roundHeadline: string,
+  roundSubline: string,
+) {
+  const series = internal.matchSeries;
+  if (!series) {
+    recordRoundSummary(internal, gameId, gameName, game.roundNumber, roundHeadline, roundSubline, rawRoundAwards);
+    return;
+  }
+
+  for (const [pid, delta] of Object.entries(matchPointUpdates)) {
+    series.scores[pid] = (series.scores[pid] || 0) + delta;
+  }
+  for (const [pid, tb] of Object.entries(tieBreakerUpdates)) {
+    series.tieBreakers[pid] = (series.tieBreakers[pid] || 0) + tb;
+  }
+
+  game.matchScores = { ...series.scores };
+
+  const isFinalRound = series.roundNumber >= series.totalRounds;
+  if (!isFinalRound) {
+    const noWinAwards = rawRoundAwards.map((a) => ({ ...a, winAwarded: 0 }));
+    game.matchPodium = [];
+    recordRoundSummary(
+      internal,
+      gameId,
+      gameName,
+      series.roundNumber,
+      `Round ${series.roundNumber}/${series.totalRounds} · ${roundHeadline}`,
+      `${roundSubline} Podium Win awarded after Round ${series.totalRounds}.`,
+      noWinAwards,
+    );
+    return;
+  }
+
+  // Final Round of series -> compute Match Podium and award +1 Win to #1!
+  const entries = internal.state.players.map((p) => ({
+    playerId: p.id,
+    playerName: p.name,
+    matchScore: series.scores[p.id] || 0,
+    tieBreaker: series.tieBreakers[p.id] || 0,
+  }));
+
+  entries.sort(
+    (a, b) =>
+      b.matchScore - a.matchScore ||
+      b.tieBreaker - a.tieBreaker ||
+      a.playerName.localeCompare(b.playerName),
+  );
+
+  let place = 1;
+  const podium: MatchPodiumEntry[] = entries.map((e, idx) => {
+    if (
+      idx > 0 &&
+      (e.matchScore !== entries[idx - 1].matchScore ||
+        e.tieBreaker !== entries[idx - 1].tieBreaker)
+    ) {
+      place = idx + 1;
+    }
+    return {
+      playerId: e.playerId,
+      playerName: e.playerName,
+      placement: place,
+      matchScore: e.matchScore,
+      winAwarded: place === 1 && entries.length > 0 ? 1 : 0,
+    };
+  });
+
+  game.matchPodium = podium;
+
+  const podiumWinnerIds = new Set(podium.filter((p) => p.winAwarded > 0).map((p) => p.playerId));
+  const mergedAwards: RoundAward[] = rawRoundAwards.map((a) => ({
+    ...a,
+    winAwarded: podiumWinnerIds.has(a.playerId) ? 1 : 0,
+  }));
+
+  for (const winnerEntry of podium.filter((p) => p.winAwarded > 0)) {
+    if (!mergedAwards.some((a) => a.playerId === winnerEntry.playerId)) {
+      mergedAwards.push({
+        playerId: winnerEntry.playerId,
+        playerName: winnerEntry.playerName,
+        placement: 1,
+        pointsAwarded: 0,
+        winAwarded: 1,
+        detail: `${series.totalRounds}-round Podium Champion`,
+      });
+    }
+  }
+
+  const championNames = podium
+    .filter((p) => p.winAwarded > 0)
+    .map((p) => p.playerName)
+    .join(' & ');
+  const headline =
+    series.totalRounds === 1
+      ? roundHeadline
+      : podiumWinnerIds.size > 1
+      ? `Podium Tie! ${championNames} win ${gameName}!`
+      : `${championNames} wins the ${series.totalRounds}-Round ${gameName} Podium!`;
+
+  recordRoundSummary(
+    internal,
+    gameId,
+    gameName,
+    series.roundNumber,
+    headline,
+    series.totalRounds === 1
+      ? roundSubline
+      : `${championNames} tops the ${series.totalRounds}-round Podium and earns +1 Win!`,
+    mergedAwards,
+  );
+}
+
 // --- Game Initializers ---
 
-function createWaveState(roundNumber: number): { state: DompicWaveGameState; secrets: ServerSecretState['wave'] } {
+function createWaveState(
+  roundNumber: number,
+  series: MatchSeriesState,
+): { state: DompicWaveGameState; secrets: ServerSecretState['wave'] } {
   const low = Math.log(100);
   const high = Math.log(1000);
   const targetFrequency = Math.round(Math.exp(low + Math.random() * (high - low)));
@@ -288,6 +496,9 @@ function createWaveState(roundNumber: number): { state: DompicWaveGameState; sec
     state: {
       gameId: 'dompic-wave',
       roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
       phase: 'active',
       targetFrequency,
       submittedPlayerIds: [],
@@ -297,7 +508,10 @@ function createWaveState(roundNumber: number): { state: DompicWaveGameState; sec
   };
 }
 
-function createFrequencyState(roundNumber: number): {
+function createFrequencyState(
+  roundNumber: number,
+  series: MatchSeriesState,
+): {
   state: DompicFrequencyGameState;
   secrets: ServerSecretState['frequency'];
 } {
@@ -310,6 +524,9 @@ function createFrequencyState(roundNumber: number): {
     state: {
       gameId: 'dompic-frequency',
       roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
       phase: 'active',
       targetMidi,
       targetNote,
@@ -356,6 +573,7 @@ function createChessBracketRound(
   return {
     gameId: 'chess',
     roundNumber,
+    totalRounds: 1,
     phase: 'playing',
     bracketRound,
     activeMatches: matches,
@@ -366,7 +584,11 @@ function createChessBracketRound(
   };
 }
 
-function createTowerState(players: Player[], roundNumber: number): DompicTowerGameState {
+function createTowerState(
+  players: Player[],
+  roundNumber: number,
+  series: MatchSeriesState,
+): DompicTowerGameState {
   const layers: TowerLayer[] = Array.from({ length: 14 }, (_, index) => ({
     index,
     blocks: [true, true, true],
@@ -375,6 +597,9 @@ function createTowerState(players: Player[], roundNumber: number): DompicTowerGa
   return {
     gameId: 'dompic-tower',
     roundNumber,
+    totalRounds: series.totalRounds,
+    matchScores: { ...series.scores },
+    matchPodium: [],
     phase: 'playing',
     layers,
     turnOrder,
@@ -391,6 +616,7 @@ function createTowerState(players: Player[], roundNumber: number): DompicTowerGa
 function createImposterState(
   players: Player[],
   roundNumber: number,
+  series: MatchSeriesState,
 ): { state: ImposterGameState; secrets: ServerSecretState['imposter'] } {
   const deck = IMPOSTER_WORD_DECK[Math.floor(Math.random() * IMPOSTER_WORD_DECK.length)];
   const secretWord = deck.words[Math.floor(Math.random() * deck.words.length)];
@@ -402,6 +628,9 @@ function createImposterState(
     state: {
       gameId: 'imposter',
       roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
       phase: 'reveal',
       category: deck.category,
       secretWordByPlayerId: {},
@@ -424,7 +653,10 @@ function createImposterState(
   };
 }
 
-function createBetchaState(roundNumber: number): {
+function createBetchaState(
+  roundNumber: number,
+  series: MatchSeriesState,
+): {
   state: IBetchaGameState;
   secrets: ServerSecretState['betcha'];
 } {
@@ -433,6 +665,9 @@ function createBetchaState(roundNumber: number): {
     state: {
       gameId: 'i-betcha',
       roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
       phase: 'answering',
       prompt: fact.prompt,
       unit: fact.unit,
@@ -454,13 +689,64 @@ function createBetchaState(roundNumber: number): {
   };
 }
 
-function startGameForLobby(internal: InternalLobby, gameId: GameId, roundNumber: number): string | null {
+function startGameForLobby(
+  internal: InternalLobby,
+  gameId: GameId,
+  customGameId: string | undefined,
+  forceNewSeries: boolean,
+): string | null {
   const players = internal.state.players;
   internal.secrets = {};
 
+  if (gameId === 'custom') {
+    const def = customGameId ? publishedCustomGames.get(customGameId) : undefined;
+    if (!def) return 'Custom gamemode not found. Please republish it from the Sandbox.';
+    if (players.length < def.minPlayers || players.length > def.maxPlayers) {
+      return `${def.name} requires ${def.minPlayers} to ${def.maxPlayers} players.`;
+    }
+    const rounds = Math.max(1, Math.min(10, Math.round(def.roundsToWin || 1)));
+    const series = ensureMatchSeries(internal, `custom:${def.id}`, rounds, forceNewSeries);
+    const runtime =
+      def.editorMode === 'blocks'
+        ? createInitialCustomRuntime(def, players)
+        : {
+            currentSectionId: 'code',
+            title: def.name,
+            prompt: def.description || 'Starting custom game...',
+            elements: [],
+            vars: {},
+            playerScores: Object.fromEntries(players.map((p) => [p.id, 0])),
+            playerGuesses: {},
+            turnIndex: 0,
+            turnOrder: players.map((p) => p.id),
+            timerRemaining: null,
+            logs: [],
+            audioQueue: [],
+            finished: false,
+            winnerHeadline: null,
+            awards: [],
+          };
+
+    const customState: CustomActiveGameState = {
+      gameId: 'custom',
+      customGameId: def.id,
+      roundNumber: series.roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
+      definition: structuredClone(def),
+      runtime,
+    };
+    internal.state.activeGame = customState;
+    return null;
+  }
+
+  const totalRounds = MATCH_TOTAL_ROUNDS[gameId];
+  const series = ensureMatchSeries(internal, gameId, totalRounds, forceNewSeries);
+
   if (gameId === 'dompic-wave') {
     if (players.length < 2 || players.length > 20) return 'DompicWave requires 2 to 20 players.';
-    const { state, secrets } = createWaveState(roundNumber);
+    const { state, secrets } = createWaveState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.wave = secrets;
     return null;
@@ -468,7 +754,7 @@ function startGameForLobby(internal: InternalLobby, gameId: GameId, roundNumber:
 
   if (gameId === 'dompic-frequency') {
     if (players.length < 2 || players.length > 20) return 'DompicFrequency requires 2 to 20 players.';
-    const { state, secrets } = createFrequencyState(roundNumber);
+    const { state, secrets } = createFrequencyState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.frequency = secrets;
     return null;
@@ -478,7 +764,7 @@ function startGameForLobby(internal: InternalLobby, gameId: GameId, roundNumber:
     if (players.length < 2 || players.length > 32) return 'Chess requires 2 to 32 players.';
     internal.state.activeGame = createChessBracketRound(
       players.map((p) => p.id),
-      roundNumber,
+      internal.state.roundHistory.filter((r) => r.gameId === 'chess').length + 1,
       1,
       [],
     );
@@ -487,13 +773,13 @@ function startGameForLobby(internal: InternalLobby, gameId: GameId, roundNumber:
 
   if (gameId === 'dompic-tower') {
     if (players.length < 2 || players.length > 8) return 'DompicTower requires 2 to 8 players.';
-    internal.state.activeGame = createTowerState(players, roundNumber);
+    internal.state.activeGame = createTowerState(players, series.roundNumber, series);
     return null;
   }
 
   if (gameId === 'imposter') {
     if (players.length < 3 || players.length > 20) return 'Imposter requires 3 to 20 players.';
-    const { state, secrets } = createImposterState(players, roundNumber);
+    const { state, secrets } = createImposterState(players, series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.imposter = secrets;
     return null;
@@ -501,7 +787,7 @@ function startGameForLobby(internal: InternalLobby, gameId: GameId, roundNumber:
 
   if (gameId === 'i-betcha') {
     if (players.length < 2 || players.length > 20) return 'I betcha! requires 2 to 20 players.';
-    const { state, secrets } = createBetchaState(roundNumber);
+    const { state, secrets } = createBetchaState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.betcha = secrets;
     return null;
@@ -657,6 +943,49 @@ function handleMessage(conn: ClientConnection, raw: string) {
 
   if (msg.type === 'rooms:subscribe') {
     sendToClient(conn.ws, { type: 'rooms:list', rooms: getPublicRooms() });
+    sendToClient(conn.ws, { type: 'custom:list', games: getCustomGamesList() });
+    return;
+  }
+
+  if (msg.type === 'custom:list') {
+    sendToClient(conn.ws, { type: 'custom:list', games: getCustomGamesList() });
+    return;
+  }
+
+  if (msg.type === 'custom:publish') {
+    const incoming = msg.game;
+    if (!incoming || typeof incoming.name !== 'string' || !incoming.name.trim()) {
+      sendToClient(conn.ws, { type: 'lobby:error', message: 'Enter a name for your custom gamemode.' });
+      return;
+    }
+    const cleanId =
+      (incoming.id || '').trim().slice(0, 48) || makeId('custom');
+    const saved: CustomGameDefinition = {
+      ...incoming,
+      id: cleanId,
+      name: incoming.name.trim().slice(0, 32),
+      category: (incoming.category || 'Custom').trim().slice(0, 24) || 'Custom',
+      description: (incoming.description || '').trim().slice(0, 220),
+      minPlayers: Math.max(1, Math.min(20, Math.round(Number(incoming.minPlayers) || 2))),
+      maxPlayers: Math.max(2, Math.min(20, Math.round(Number(incoming.maxPlayers) || 20))),
+      hasPoints: Boolean(incoming.hasPoints),
+      roundsToWin: Math.max(1, Math.min(10, Math.round(Number(incoming.roundsToWin) || 1))),
+      editorMode: incoming.editorMode === 'code' ? 'code' : 'blocks',
+      sections: Array.isArray(incoming.sections) ? incoming.sections : [],
+      code: String(incoming.code || ''),
+      createdBy: (incoming.createdBy || 'Creator').trim().slice(0, 24) || 'Creator',
+      createdAt: Date.now(),
+    };
+    if (saved.maxPlayers < saved.minPlayers) saved.maxPlayers = saved.minPlayers;
+    publishedCustomGames.set(saved.id, saved);
+    broadcastCustomGames();
+    return;
+  }
+
+  if (msg.type === 'custom:delete') {
+    if (publishedCustomGames.delete(msg.customGameId)) {
+      broadcastCustomGames();
+    }
     return;
   }
 
@@ -712,7 +1041,7 @@ function handleMessage(conn: ClientConnection, raw: string) {
       createdAt: Date.now(),
     };
 
-    lobbies.set(code, { state: lobby, password: cleanPassword, secrets: {} });
+    lobbies.set(code, { state: lobby, password: cleanPassword, secrets: {}, matchSeries: null });
     conn.clientId = clientId;
     conn.roomCode = code;
     broadcastLobby(code);
@@ -878,6 +1207,7 @@ function handleMessage(conn: ClientConnection, raw: string) {
   if (msg.type === 'lobby:select_game') {
     if (!isHost) return;
     internal.state.selectedGameId = msg.gameId;
+    internal.state.selectedCustomGameId = msg.gameId === 'custom' ? msg.customGameId || null : null;
     broadcastLobby(code);
     return;
   }
@@ -885,9 +1215,9 @@ function handleMessage(conn: ClientConnection, raw: string) {
   if (msg.type === 'game:start') {
     if (!isHost) return;
     internal.state.selectedGameId = msg.gameId;
-    const nextRoundNum =
-      internal.state.roundHistory.filter((r) => r.gameId === msg.gameId).length + 1;
-    const err = startGameForLobby(internal, msg.gameId, nextRoundNum);
+    const customId = msg.gameId === 'custom' ? msg.customGameId || internal.state.selectedCustomGameId || undefined : undefined;
+    internal.state.selectedCustomGameId = customId || null;
+    const err = startGameForLobby(internal, msg.gameId, customId, true);
     if (err) {
       sendToClient(conn.ws, { type: 'lobby:error', message: err });
       return;
@@ -898,9 +1228,9 @@ function handleMessage(conn: ClientConnection, raw: string) {
 
   if (msg.type === 'game:next_round') {
     if (!isHost || !internal.state.activeGame) return;
-    const gameId = internal.state.activeGame.gameId;
-    const nextRoundNum = internal.state.activeGame.roundNumber + 1;
-    const err = startGameForLobby(internal, gameId, nextRoundNum);
+    const current = internal.state.activeGame;
+    const customId = current.gameId === 'custom' ? current.customGameId : undefined;
+    const err = startGameForLobby(internal, current.gameId, customId, false);
     if (err) {
       sendToClient(conn.ws, { type: 'lobby:error', message: err });
       return;
@@ -913,6 +1243,7 @@ function handleMessage(conn: ClientConnection, raw: string) {
     if (!isHost) return;
     internal.state.activeGame = null;
     internal.secrets = {};
+    internal.matchSeries = null;
     broadcastLobby(code);
     return;
   }
@@ -957,16 +1288,21 @@ function handleMessage(conn: ClientConnection, raw: string) {
       const winners = awards.filter((a) => a.winAwarded > 0);
       const headline =
         winners.length > 1
-          ? `Tie! ${winners.map((w) => w.playerName).join(' & ')} win!`
-          : `${winners[0]?.playerName || 'Winner'} wins DompicWave!`;
-      recordRoundSummary(
+          ? `Tie! ${winners.map((w) => w.playerName).join(' & ')}`
+          : `${winners[0]?.playerName || 'Winner'} was closest!`;
+      const matchPointUpdates = Object.fromEntries(awards.map((a) => [a.playerId, a.pointsAwarded]));
+      const tieBreakerUpdates = Object.fromEntries(sorted.map((g) => [g.playerId, -g.difference]));
+
+      finalizeMultiRoundOutcome(
         internal,
+        game,
         'dompic-wave',
         'DompicWave',
-        game.roundNumber,
-        headline,
-        `Target tone was ${game.targetFrequency} Hz. 1st +5 pts/+1 Win, 2nd +3 pts, 3rd +1 pt.`,
         awards,
+        matchPointUpdates,
+        tieBreakerUpdates,
+        headline,
+        `Target tone was ${game.targetFrequency} Hz.`,
       );
     }
 
@@ -1024,16 +1360,23 @@ function handleMessage(conn: ClientConnection, raw: string) {
       const winners = awards.filter((a) => a.winAwarded > 0);
       const headline =
         winners.length > 1
-          ? `Tie! ${winners.map((w) => w.playerName).join(' & ')} win!`
-          : `${winners[0]?.playerName || 'Winner'} wins DompicFrequency!`;
-      recordRoundSummary(
+          ? `Tie! ${winners.map((w) => w.playerName).join(' & ')}`
+          : `${winners[0]?.playerName || 'Winner'} nailed ${game.targetNote}!`;
+      const matchPointUpdates = Object.fromEntries(awards.map((a) => [a.playerId, a.pointsAwarded]));
+      const tieBreakerUpdates = Object.fromEntries(
+        sorted.map((p) => [p.playerId, -(p.semitoneDiff * 10000 + Math.round(p.elapsedMs / 100))]),
+      );
+
+      finalizeMultiRoundOutcome(
         internal,
+        game,
         'dompic-frequency',
         'DompicFrequency',
-        game.roundNumber,
-        headline,
-        `Target note was ${game.targetNote} (${game.targetFrequency} Hz). 1st +5 pts/+1 Win, 2nd +3 pts, 3rd +1 pt.`,
         awards,
+        matchPointUpdates,
+        tieBreakerUpdates,
+        headline,
+        `Target note was ${game.targetNote} (${game.targetFrequency} Hz).`,
       );
     }
 
@@ -1150,23 +1493,27 @@ function handleMessage(conn: ClientConnection, raw: string) {
       game.winnerId = winnerId;
       const winnerName = internal.state.players.find((p) => p.id === winnerId)?.name || 'Winner';
 
-      recordRoundSummary(
+      const roundAwards: RoundAward[] = [
+        {
+          playerId: winnerId,
+          playerName: winnerName,
+          placement: 1,
+          pointsAwarded: 0,
+          winAwarded: 0,
+          detail: 'Last safe builder',
+        },
+      ];
+
+      finalizeMultiRoundOutcome(
         internal,
+        game,
         'dompic-tower',
         'DompicTower',
-        game.roundNumber,
-        `${winnerName} wins DompicTower!`,
-        `${player.name} toppled the tower after ${game.movesCount} moves. ${winnerName} earns +1 Win.`,
-        [
-          {
-            playerId: winnerId,
-            playerName: winnerName,
-            placement: 1,
-            pointsAwarded: 0,
-            winAwarded: 1,
-            detail: 'Last safe builder',
-          },
-        ],
+        roundAwards,
+        { [winnerId]: 1 },
+        { [winnerId]: 1 },
+        `${winnerName} survived the collapse!`,
+        `${player.name} toppled the tower after ${game.movesCount} moves.`,
       );
       broadcastLobby(code);
       return;
@@ -1281,9 +1628,9 @@ function handleMessage(conn: ClientConnection, raw: string) {
         game.impostersCaught = caught;
         game.revealedSecretWord = secret.secretWord;
 
-        const awards: RoundAward[] = [];
+        const roundAwards: RoundAward[] = [];
+        const matchPointUpdates: Record<string, number> = {};
         if (caught) {
-          // Crewmates who caught the imposter win!
           const sharpCrewmates = internal.state.players.filter(
             (p) => !secret.imposterIds.includes(p.id) && secret.votes[p.id] === eliminatedId,
           );
@@ -1292,12 +1639,13 @@ function handleMessage(conn: ClientConnection, raw: string) {
               ? sharpCrewmates
               : internal.state.players.filter((p) => !secret.imposterIds.includes(p.id));
           for (const w of winners) {
-            awards.push({
+            matchPointUpdates[w.id] = 1;
+            roundAwards.push({
               playerId: w.id,
               playerName: w.name,
               placement: 1,
               pointsAwarded: 0,
-              winAwarded: 1,
+              winAwarded: 0,
               detail: 'Spotted the Imposter',
             });
           }
@@ -1305,12 +1653,13 @@ function handleMessage(conn: ClientConnection, raw: string) {
           for (const impId of secret.imposterIds) {
             const imp = internal.state.players.find((p) => p.id === impId);
             if (imp) {
-              awards.push({
+              matchPointUpdates[imp.id] = 1;
+              roundAwards.push({
                 playerId: imp.id,
                 playerName: imp.name,
                 placement: 1,
                 pointsAwarded: 0,
-                winAwarded: 1,
+                winAwarded: 0,
                 detail: 'Survived as Imposter',
               });
             }
@@ -1321,14 +1670,16 @@ function handleMessage(conn: ClientConnection, raw: string) {
           .map((id) => internal.state.players.find((p) => p.id === id)?.name || 'Imposter')
           .join(' & ');
 
-        recordRoundSummary(
+        finalizeMultiRoundOutcome(
           internal,
+          game,
           'imposter',
           'Imposter',
-          game.roundNumber,
+          roundAwards,
+          matchPointUpdates,
+          matchPointUpdates,
           caught ? `Crewmates caught ${impNames}!` : `${impNames} fooled the lobby!`,
-          `Secret word was "${secret.secretWord}" (${game.category}). Winners earn +1 Win.`,
-          awards,
+          `Secret word was "${secret.secretWord}" (${game.category}).`,
         );
       }
 
@@ -1460,18 +1811,109 @@ function handleMessage(conn: ClientConnection, raw: string) {
           .map((g) => `${g.playerName} (${g.value})`)
           .join(' & ');
 
-        recordRoundSummary(
+        const matchPointUpdates = Object.fromEntries(awards.map((a) => [a.playerId, a.pointsAwarded]));
+        const tieBreakerUpdates = Object.fromEntries(payouts.map((p) => [p.playerId, p.finalCash]));
+
+        finalizeMultiRoundOutcome(
           internal,
+          game,
           'i-betcha',
           'I betcha!',
-          game.roundNumber,
-          winners.length > 1 ? `Tie! ${winnerNames} win!` : `${winnerNames} wins I betcha!`,
-          `Answer: ${secret.actualAnswer}. Closest guess: ${closestNames}.`,
           awards,
+          matchPointUpdates,
+          tieBreakerUpdates,
+          winners.length > 1 ? `Tie! ${winnerNames}` : `${winnerNames} topped the round!`,
+          `Answer: ${secret.actualAnswer}. Closest guess: ${closestNames}.`,
         );
       }
 
       broadcastLobby(code);
+    }
+  }
+
+  // --- Custom Sandbox Games ---
+  if (game.gameId === 'custom') {
+    if (msg.type === 'custom:action' && !game.runtime.finished) {
+      if (!ownsPlayer(msg.event.playerId)) return;
+
+      if (game.definition.editorMode === 'blocks') {
+        dispatchCustomBlockEvent(game.definition, game.runtime, internal.state.players, msg.event);
+
+        if (game.runtime.finished) {
+          const awards: RoundAward[] = game.runtime.awards.map((a) => ({ ...a }));
+          const matchPointUpdates = Object.fromEntries(
+            awards.map((a) => [
+              a.playerId,
+              game.definition.hasPoints ? a.pointsAwarded : a.winAwarded > 0 ? 1 : 0,
+            ]),
+          );
+          const tieBreakerUpdates = Object.fromEntries(
+            internal.state.players.map((p) => [p.id, game.runtime.playerScores[p.id] || 0]),
+          );
+          finalizeMultiRoundOutcome(
+            internal,
+            game,
+            'custom',
+            game.definition.name,
+            awards,
+            matchPointUpdates,
+            tieBreakerUpdates,
+            game.runtime.winnerHeadline || `${game.definition.name} finished!`,
+            game.definition.description || 'Custom gamemode round completed.',
+          );
+        }
+
+        broadcastLobby(code);
+        return;
+      }
+
+      if (game.definition.editorMode === 'code') {
+        const actor = internal.state.players.find((p) => p.id === msg.event.playerId);
+        if (!actor) return;
+        const actionItem = {
+          id: makeId('cact'),
+          kind: msg.event.kind,
+          playerId: msg.event.playerId,
+          playerName: actor.name,
+          buttonLabel: msg.event.kind === 'button' ? msg.event.buttonLabel : undefined,
+          value: msg.event.kind === 'input' ? msg.event.value : undefined,
+          targetPlayerId: msg.event.kind === 'player_pick' ? msg.event.targetPlayerId : undefined,
+        };
+        game.pendingActions = [...(game.pendingActions || []), actionItem].slice(-40);
+        broadcastLobby(code);
+        return;
+      }
+    }
+
+    if (msg.type === 'custom:code_sync' && game.definition.editorMode === 'code') {
+      if (!isHost) return;
+      const wasFinished = game.runtime.finished;
+      game.runtime = msg.runtime;
+      if (!wasFinished && game.runtime.finished) {
+        const awards: RoundAward[] = game.runtime.awards.map((a) => ({ ...a }));
+        const matchPointUpdates = Object.fromEntries(
+          awards.map((a) => [
+            a.playerId,
+            game.definition.hasPoints ? a.pointsAwarded : a.winAwarded > 0 ? 1 : 0,
+          ]),
+        );
+        const tieBreakerUpdates = Object.fromEntries(
+          internal.state.players.map((p) => [p.id, game.runtime.playerScores[p.id] || 0]),
+        );
+        finalizeMultiRoundOutcome(
+          internal,
+          game,
+          'custom',
+          game.definition.name,
+          awards,
+          matchPointUpdates,
+          tieBreakerUpdates,
+          game.runtime.winnerHeadline || `${game.definition.name} finished!`,
+          game.definition.description || 'Custom code round completed.',
+        );
+      }
+      broadcastLobby(code);
+      return;
     }
   }
 }
@@ -1506,6 +1948,7 @@ async function startServer() {
     const conn: ClientConnection = { ws, clientId: null, roomCode: null };
     clients.add(conn);
     sendToClient(ws, { type: 'rooms:list', rooms: getPublicRooms() });
+    sendToClient(ws, { type: 'custom:list', games: getCustomGamesList() });
 
     ws.on('message', (data) => {
       handleMessage(conn, data.toString());
@@ -1530,6 +1973,49 @@ async function startServer() {
       }
     });
   });
+
+  // 1-second timer tick for Custom Block Games with active countdowns
+  setInterval(() => {
+    for (const [code, internal] of lobbies.entries()) {
+      const active = internal.state.activeGame;
+      if (
+        active &&
+        active.gameId === 'custom' &&
+        active.definition.editorMode === 'blocks' &&
+        !active.runtime.finished &&
+        active.runtime.timerRemaining !== null &&
+        active.runtime.timerRemaining > 0
+      ) {
+        dispatchCustomBlockEvent(active.definition, active.runtime, internal.state.players, {
+          kind: 'timer_tick',
+        });
+        if (active.runtime.finished) {
+          const awards: RoundAward[] = active.runtime.awards.map((a) => ({ ...a }));
+          const matchPointUpdates = Object.fromEntries(
+            awards.map((a) => [
+              a.playerId,
+              active.definition.hasPoints ? a.pointsAwarded : a.winAwarded > 0 ? 1 : 0,
+            ]),
+          );
+          const tieBreakerUpdates = Object.fromEntries(
+            internal.state.players.map((p) => [p.id, active.runtime.playerScores[p.id] || 0]),
+          );
+          finalizeMultiRoundOutcome(
+            internal,
+            active,
+            'custom',
+            active.definition.name,
+            awards,
+            matchPointUpdates,
+            tieBreakerUpdates,
+            active.runtime.winnerHeadline || `${active.definition.name} finished!`,
+            active.definition.description || 'Custom gamemode round completed.',
+          );
+        }
+        broadcastLobby(code);
+      }
+    }
+  }, 1000);
 
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');

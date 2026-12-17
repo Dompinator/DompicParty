@@ -31,12 +31,6 @@ export function Header({
               Room {roomCode}
             </span>
             <a
-              href="#discover"
-              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
-            >
-              Games
-            </a>
-            <a
               href="#stage"
               className="hover:text-white transition-colors whitespace-nowrap shrink-0"
             >

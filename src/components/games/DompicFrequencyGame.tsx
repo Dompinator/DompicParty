@@ -205,7 +205,11 @@ export function DompicFrequencyGame({
       clientId={clientId}
       gameTitle="DompicFrequency"
       roundNumber={game.roundNumber}
-      subtitle="A random note across all octaves (A0–C8) plays once. Find and lock in the matching piano key."
+      totalRounds={game.totalRounds}
+      matchScores={game.matchScores}
+      matchPodium={game.matchPodium}
+      scoreUnitLabel="pts"
+      subtitle="5-round match: a random note across all octaves (A0–C8) plays once. Top the Round 5 Podium for +1 Win."
       showHostRoundControls={game.phase === 'results'}
       send={send}
     >

@@ -1,0 +1,229 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid',
+        'displayName',
+        'email',
+        'photoURL',
+        'bio',
+        'gamesCreated',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid',
+        'displayName',
+        'email',
+        'photoURL',
+        'bio',
+        'gamesCreated',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.uid)
+      && data.uid == request.auth.uid
+      && data.displayName is string
+      && data.displayName.size() >= 1
+      && data.displayName.size() <= 48
+      && data.email is string
+      && data.email.size() <= 160
+      && data.photoURL is string
+      && data.photoURL.size() <= 512
+      && data.bio is string
+      && data.bio.size() <= 200
+      && data.gamesCreated is int
+      && data.gamesCreated >= 0
+      && data.gamesCreated <= 10000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunityGame(data) {
+      return data.keys().hasAll([
+        'id',
+        'name',
+        'category',
+        'description',
+        'minPlayers',
+        'maxPlayers',
+        'hasPoints',
+        'roundsToWin',
+        'editorMode',
+        'sections',
+        'code',
+        'createdBy',
+        'authorUid',
+        'isPublished',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id',
+        'name',
+        'category',
+        'description',
+        'minPlayers',
+        'maxPlayers',
+        'hasPoints',
+        'roundsToWin',
+        'editorMode',
+        'sections',
+        'code',
+        'createdBy',
+        'authorUid',
+        'isPublished',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidId(data.id)
+      && data.id.size() >= 2
+      && data.id.size() <= 64
+      && data.name is string
+      && data.name.size() >= 1
+      && data.name.size() <= 48
+      && data.category is string
+      && data.category.size() >= 1
+      && data.category.size() <= 32
+      && data.description is string
+      && data.description.size() <= 280
+      && data.minPlayers is int
+      && data.minPlayers >= 1
+      && data.minPlayers <= 20
+      && data.maxPlayers is int
+      && data.maxPlayers >= 2
+      && data.maxPlayers <= 32
+      && data.minPlayers <= data.maxPlayers
+      && data.hasPoints is bool
+      && data.roundsToWin is int
+      && data.roundsToWin >= 1
+      && data.roundsToWin <= 10
+      && data.editorMode in ['blocks', 'code']
+      && data.sections is list
+      && data.sections.size() <= 20
+      && (data.sections.size() == 0 || data.sections[0] is map)
+      && data.code is string
+      && data.code.size() <= 24000
+      && data.createdBy is string
+      && data.createdBy.size() >= 1
+      && data.createdBy.size() <= 48
+      && isValidId(data.authorUid)
+      && data.authorUid == request.auth.uid
+      && data.isPublished is bool
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // Owner-only private user profiles (Strict PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if isSignedIn() && existing().uid == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().gamesCreated == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['gamesCreated', 'updatedAt'])
+              && incoming().gamesCreated >= existing().gamesCreated
+              && incoming().gamesCreated <= existing().gamesCreated + 1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'bio', 'gamesCreated', 'updatedAt'])
+              && incoming().gamesCreated >= existing().gamesCreated
+              && incoming().gamesCreated <= existing().gamesCreated + 1)
+        );
+
+      allow delete: if false;
+    }
+
+    // Community Gamemodes created in authenticated Sandbox (No PII)
+    match /communityGames/{gameId} {
+      allow get: if isValidId(gameId)
+        && (existing().isPublished == true || (isSignedIn() && existing().authorUid == request.auth.uid));
+
+      allow list: if existing().isPublished == true
+        || (isSignedIn() && existing().authorUid == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && isValidId(gameId)
+        && isValidCommunityGame(incoming())
+        && incoming().id == gameId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isVerifiedUser()
+        && isValidId(gameId)
+        && isValidCommunityGame(incoming())
+        && existing().authorUid == request.auth.uid
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'category',
+          'description',
+          'minPlayers',
+          'maxPlayers',
+          'hasPoints',
+          'roundsToWin',
+          'editorMode',
+          'sections',
+          'code',
+          'createdBy',
+          'isPublished',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(gameId)
+        && existing().authorUid == request.auth.uid;
+    }
+  }
+}

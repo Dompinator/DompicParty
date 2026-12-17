@@ -86,7 +86,11 @@ export function ImposterGame({ lobby, game, clientId, send }: ImposterGameProps)
       clientId={clientId}
       gameTitle="Imposter"
       roundNumber={game.roundNumber}
-      subtitle={`Category: ${game.category} · Spot the Imposter before they blend in. Winning side earns +1 Win.`}
+      totalRounds={game.totalRounds}
+      matchScores={game.matchScores}
+      matchPodium={game.matchPodium}
+      scoreUnitLabel="round pts"
+      subtitle={`Category: ${game.category} · 5-round series: winning side scores match points toward the Round 5 Podium (+1 Win).`}
       showHostRoundControls={game.phase === 'results'}
       send={send}
     >
@@ -355,12 +359,14 @@ export function ImposterGame({ lobby, game, clientId, send }: ImposterGameProps)
               const isImp = game.imposterIds.includes(p.id);
               const votedForId = game.votes[p.id];
               const votedForName = lobby.players.find((pl) => pl.id === votedForId)?.name;
-              const won = lobby.lastRoundSummary?.awards.some((a) => a.playerId === p.id);
+              const award = lobby.lastRoundSummary?.awards.find((a) => a.playerId === p.id);
+              const wonRound = Boolean(award);
+              const gotLobbyWin = Boolean(award && award.winAwarded > 0);
               return (
                 <div
                   key={p.id}
                   className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 ${
-                    won
+                    wonRound
                       ? 'border-[#ff65ad]/35 bg-[#ff65ad]/10'
                       : 'border-white/8 bg-white/[0.025]'
                   }`}
@@ -377,7 +383,11 @@ export function ImposterGame({ lobby, game, clientId, send }: ImposterGameProps)
                     </div>
                   </div>
                   <div className="font-mono text-xs font-bold text-[#ff9acb] tabular-nums">
-                    {won ? '+1 Win' : '0 Wins'}
+                    {gotLobbyWin
+                      ? '+1 Win (Podium)'
+                      : wonRound
+                      ? '+1 Match Pt'
+                      : '0 Match Pts'}
                   </div>
                 </div>
               );
