@@ -150,4 +150,20 @@ export const DIRTY_DOZEN_CASES: DirtyDozenCase[] = [
     path: '/communityGames',
     expected: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Private Room Listing Scrape',
+    actor: 'anonymous',
+    operation: 'list',
+    path: '/rooms',
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Multi-Player Room Deletion Attack',
+    actor: 'anonymous',
+    operation: 'delete',
+    path: '/rooms/K7M9P2',
+    expected: 'PERMISSION_DENIED',
+  },
 ];

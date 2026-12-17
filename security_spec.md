@@ -24,3 +24,7 @@
 10. **Immutable Author Reassignment**: `userA` attempts `updateDoc(doc(db, 'communityGames', 'gameByA'), { authorUid: 'userB' })`.
 11. **Code Payload Resource Exhaustion (DoW)**: `userA` attempts to write a 200KB `code` string or 100 `sections` array into `communityGames`.
 12. **Unpublished Draft Scraping**: `userB` attempts `getDocs(collection(db, 'communityGames'))` without filtering `isPublished == true` (to read `userA`'s unpublished `isPublished: false` doc).
+13. **Private Room Listing Scrape**: Client queries `collection(db, 'rooms')` without `where('isPublic', '==', true)` to enumerate private lobbies.
+14. **Multi-Player Room Deletion Attack**: Outsider attempts `deleteDoc(doc(db, 'rooms', 'ROOM12'))` while `playerCount > 1`.
+15. **Shadow Field / Oversized Room Name Poisoning**: Client writes a ghost field or 500-char `name` to `/rooms/ROOM12`.
+

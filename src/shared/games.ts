@@ -108,6 +108,42 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       'Everyone submits a guess, then bets up to $1,000 per round on any player’s answer—including their own.',
       'Each round scores 5 / 3 / 1 pts; after Round 5, the Podium Champion earns +1 Win.'
     ]
+  },
+  {
+    id: 'dompic-sketch',
+    name: 'DompicSketch',
+    category: 'Drawing',
+    description:
+      'Write a secret word, draw it in 60 seconds, and race in live chat to guess! Drawer gets +1 pt per solver, guessers get +3 pts—3 rounds to the Podium.',
+    minPlayers: 2,
+    maxPlayers: 20,
+    hasPoints: true,
+    scoringSummary: '3 Rounds · +3 Guess / +1 Draw · +1 Win at Podium',
+    coverImage: './src/assets/images/game_dompic_sketch_cover_1797520503786.jpg',
+    accentHex: '#34d399',
+    rules: [
+      'The drawer writes their own secret word and has 60 seconds to sketch it live.',
+      'Everyone else guesses in the chat on the right—each correct guess scores +3 pts and gives the drawer +1 pt.',
+      'After 3 rounds, the top scorer on the Podium earns +1 Win.'
+    ]
+  },
+  {
+    id: 'prompt-draw',
+    name: 'PromptDraw',
+    category: 'Creative',
+    description:
+      'Everyone writes a custom prompt first, draws each random prompt with no timer until pressing FINISH, and votes for 5 / 3 / 1 pts across all player prompts.',
+    minPlayers: 2,
+    maxPlayers: 20,
+    hasPoints: true,
+    scoringSummary: '1 Round per Prompt · 5/3/1 pts · +1 Win at Podium',
+    coverImage: './src/assets/images/game_prompt_draw_cover_1797520505552.jpg',
+    accentHex: '#fb923c',
+    rules: [
+      'Every player writes 1 custom prompt at the start of the match.',
+      'A random prompt is chosen each round—draw freely with no timer and click FINISH when done.',
+      'Vote for the best artwork for 5 / 3 / 1 pts; after all prompts are played, the Podium winner gets +1 Win.'
+    ]
   }
 ];
 

@@ -55,10 +55,10 @@ export function DiscoverView({
         </button>
       </section>
 
-      {(staticMode || !connected) && (
+      {!connected && (
         <div className="mt-5 rounded-xl border border-[#ffd184]/35 bg-[#ffd184]/10 px-4 py-3 text-xs leading-relaxed text-[#ffe4b5]">
           {staticMode
-            ? 'You are viewing the static GitHub Pages edition. Account Sign-In, Profile, Game Browser, and full Sandbox authoring + playtesting work right here—while live multiplayer WebSocket rooms require running the Node server.'
+            ? 'Connecting to live cloud multiplayer lobbies…'
             : 'Connecting to live multiplayer lobby server…'}
         </div>
       )}

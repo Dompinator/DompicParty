@@ -165,6 +165,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Room": {
+      "title": "Room",
+      "description": "Live multiplayer lobby room state and server-equivalent game secrets for static GitHub Pages play.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Room invite code",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Lobby room title",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Whether listed in Discover Public Rooms"
+        },
+        "hasPassword": {
+          "type": "boolean",
+          "description": "Whether room requires password on join"
+        },
+        "roomPassword": {
+          "type": "string",
+          "description": "Optional room password for join verification",
+          "maxLength": 32
+        },
+        "hostClientId": {
+          "type": "string",
+          "description": "Client ID of current lobby host",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "hostName": {
+          "type": "string",
+          "description": "Display name of lobby host",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "playerCount": {
+          "type": "integer",
+          "description": "Current number of players in lobby (1-32)"
+        },
+        "activeGameName": {
+          "type": "string",
+          "description": "Currently active game title or empty string",
+          "maxLength": 64
+        },
+        "lobbyState": {
+          "type": "object",
+          "description": "Synchronized LobbyState native map"
+        },
+        "secrets": {
+          "type": "object",
+          "description": "Round secrets map (imposter words, bets, sketch word, prompts)"
+        },
+        "matchSeries": {
+          "type": "object",
+          "description": "Multi-round match series tracking map"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest room update"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "isPublic",
+        "hasPassword",
+        "roomPassword",
+        "hostClientId",
+        "hostName",
+        "playerCount",
+        "activeGameName",
+        "lobbyState",
+        "secrets",
+        "matchSeries",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -179,6 +271,12 @@
         "$ref": "#/entities/CommunityGame"
       },
       "description": "Published Community gamemodes created in the authenticated Sandbox."
+    },
+    "/rooms/{roomCode}": {
+      "schema": {
+        "$ref": "#/entities/Room"
+      },
+      "description": "Live multiplayer lobby rooms supporting real-time gameplay on static GitHub Pages."
     }
   }
 }

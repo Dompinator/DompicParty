@@ -10,6 +10,8 @@ export type GameId =
   | 'dompic-tower'
   | 'imposter'
   | 'i-betcha'
+  | 'dompic-sketch'
+  | 'prompt-draw'
   | 'custom';
 
 export interface GameCatalogEntry {
@@ -239,6 +241,70 @@ export interface IBetchaGameState {
   payouts: BetchaPayout[]; // empty until results
 }
 
+// --- Shared Canvas Stroke ---
+export interface DrawingStroke {
+  id: string;
+  color: string;
+  size: number;
+  points: Array<[number, number]>;
+}
+
+// --- DompicSketch (Skribbl-style Draw & Guess) State ---
+export interface SketchChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  isCorrect: boolean;
+  isSystem?: boolean;
+  timestamp: number;
+}
+
+export interface DompicSketchGameState {
+  gameId: 'dompic-sketch';
+  roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
+  phase: 'word_pick' | 'drawing' | 'results';
+  drawerId: string;
+  drawerName: string;
+  // Masked blanks for guessers (e.g. "_ _ _ _"), full word for drawer or results
+  wordHint: string;
+  wordLength: number;
+  revealedWord: string | null;
+  strokes: DrawingStroke[];
+  chat: SketchChatMessage[];
+  guessedPlayerIds: string[];
+  timeRemaining: number;
+  roundPointsByPlayerId: Record<string, number>;
+}
+
+// --- PromptDraw State ---
+export interface PromptDrawSubmission {
+  playerId: string;
+  playerName: string;
+  strokes: DrawingStroke[];
+  votes: number;
+  pointsAwarded: number;
+}
+
+export interface PromptDrawGameState {
+  gameId: 'prompt-draw';
+  roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
+  phase: 'prompt_submit' | 'drawing' | 'voting' | 'results';
+  submittedPromptIds: string[];
+  activePrompt: string | null;
+  promptAuthorName: string | null;
+  finishedPlayerIds: string[];
+  votedPlayerIds: string[];
+  submissions: PromptDrawSubmission[];
+  votesByVoterId: Record<string, string>;
+}
+
 // --- Custom Sandbox Game State ---
 export interface CustomPendingCodeAction {
   id: string;
@@ -269,6 +335,8 @@ export type ActiveGameState =
   | DompicTowerGameState
   | ImposterGameState
   | IBetchaGameState
+  | DompicSketchGameState
+  | PromptDrawGameState
   | CustomActiveGameState;
 
 export interface PublicRoomSummary {
@@ -341,6 +409,14 @@ export type ClientMessage =
   | { type: 'imposter:cast_vote'; voterId: string; suspectId: string }
   | { type: 'betcha:answer'; playerId: string; value: number }
   | { type: 'betcha:bet'; playerId: string; bets: Record<string, number> }
+  | { type: 'sketch:set_word'; playerId: string; word: string }
+  | { type: 'sketch:stroke'; playerId: string; stroke: DrawingStroke }
+  | { type: 'sketch:undo'; playerId: string }
+  | { type: 'sketch:clear'; playerId: string }
+  | { type: 'sketch:guess'; playerId: string; text: string }
+  | { type: 'promptdraw:submit_prompt'; playerId: string; prompt: string }
+  | { type: 'promptdraw:finish'; playerId: string; strokes: DrawingStroke[] }
+  | { type: 'promptdraw:vote'; voterId: string; targetPlayerId: string }
   | {
       type: 'custom:action';
       event:
@@ -349,4 +425,5 @@ export type ClientMessage =
         | { kind: 'player_pick'; playerId: string; targetPlayerId: string };
     }
   | { type: 'custom:code_sync'; runtime: CustomGameRuntimeState };
+
 

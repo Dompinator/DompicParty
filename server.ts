@@ -13,14 +13,17 @@ import type {
   ClientMessage,
   CustomActiveGameState,
   DompicFrequencyGameState,
+  DompicSketchGameState,
   DompicTowerGameState,
   DompicWaveGameState,
+  DrawingStroke,
   GameId,
   IBetchaGameState,
   ImposterGameState,
   LobbyState,
   MatchPodiumEntry,
   Player,
+  PromptDrawGameState,
   PublicRoomSummary,
   RoundAward,
   RoundSummary,
@@ -67,6 +70,15 @@ interface ServerSecretState {
     answers: Record<string, number>;
     betsByPlayerId: Record<string, Record<string, number>>;
   };
+  sketch?: {
+    secretWord: string;
+    drawingEndsAt: number | null;
+  };
+  promptDraw?: {
+    promptsByPlayerId: Record<string, string>;
+    drawingsByPlayerId: Record<string, DrawingStroke[]>;
+    votesByVoterId: Record<string, string>;
+  };
 }
 
 interface MatchSeriesState {
@@ -75,6 +87,8 @@ interface MatchSeriesState {
   totalRounds: number;
   scores: Record<string, number>;
   tieBreakers: Record<string, number>;
+  sketchDrawerOrder?: string[];
+  promptPool?: Array<{ id: string; authorId: string; authorName: string; text: string }>;
 }
 
 interface InternalLobby {
@@ -212,6 +226,24 @@ function sanitizeLobbyForClient(internal: InternalLobby, viewerClientId: string)
     active.revealedSecretWord = null;
   }
 
+  if (active && active.gameId === 'dompic-sketch' && active.phase !== 'results') {
+    const isDrawerViewer = lobby.players.some(
+      (p) => p.id === active.drawerId && p.ownerClientId === viewerClientId,
+    );
+    active.revealedWord = isDrawerViewer
+      ? internal.secrets.sketch?.secretWord || null
+      : null;
+  }
+
+  if (active && active.gameId === 'prompt-draw') {
+    if (active.phase === 'prompt_submit' || active.phase === 'drawing') {
+      active.submissions = [];
+      active.votesByVoterId = {};
+    } else if (active.phase === 'voting') {
+      active.votesByVoterId = {};
+    }
+  }
+
   return lobby;
 }
 
@@ -222,6 +254,8 @@ const GAME_NAMES: Record<GameId, string> = {
   'dompic-tower': 'DompicTower',
   imposter: 'Imposter',
   'i-betcha': 'I betcha!',
+  'dompic-sketch': 'DompicSketch',
+  'prompt-draw': 'PromptDraw',
   custom: 'Custom Game',
 };
 
@@ -232,6 +266,8 @@ const MATCH_TOTAL_ROUNDS: Record<Exclude<GameId, 'custom'>, number> = {
   'dompic-tower': 5,
   imposter: 5,
   'i-betcha': 5,
+  'dompic-sketch': 3,
+  'prompt-draw': 2,
 };
 
 function getCustomGamesList(): CustomGameDefinition[] {
@@ -689,6 +725,91 @@ function createBetchaState(
   };
 }
 
+function maskWordHint(word: string): string {
+  return word
+    .trim()
+    .split('')
+    .map((ch) => (ch === ' ' ? '  ' : '_'))
+    .join(' ');
+}
+
+function createSketchState(
+  players: Player[],
+  roundNumber: number,
+  series: MatchSeriesState,
+): {
+  state: DompicSketchGameState;
+  secrets: ServerSecretState['sketch'];
+} {
+  if (!series.sketchDrawerOrder || series.sketchDrawerOrder.length === 0) {
+    series.sketchDrawerOrder = shuffle(players.map((p) => p.id));
+  }
+  const drawerId =
+    series.sketchDrawerOrder[(roundNumber - 1) % series.sketchDrawerOrder.length] ||
+    players[0].id;
+  const drawer = players.find((p) => p.id === drawerId) || players[0];
+
+  return {
+    state: {
+      gameId: 'dompic-sketch',
+      roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
+      phase: 'word_pick',
+      drawerId: drawer.id,
+      drawerName: drawer.name,
+      wordHint: '',
+      wordLength: 0,
+      revealedWord: null,
+      strokes: [],
+      chat: [],
+      guessedPlayerIds: [],
+      timeRemaining: 60,
+      roundPointsByPlayerId: Object.fromEntries(players.map((p) => [p.id, 0])),
+    },
+    secrets: {
+      secretWord: '',
+      drawingEndsAt: null,
+    },
+  };
+}
+
+function createPromptDrawState(
+  roundNumber: number,
+  series: MatchSeriesState,
+): {
+  state: PromptDrawGameState;
+  secrets: ServerSecretState['promptDraw'];
+} {
+  const pool = series.promptPool || [];
+  const hasPromptReady = roundNumber > 1 && pool.length > 0;
+  const chosen = hasPromptReady ? pool.pop()! : null;
+
+  return {
+    state: {
+      gameId: 'prompt-draw',
+      roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
+      phase: chosen ? 'drawing' : 'prompt_submit',
+      submittedPromptIds: [],
+      activePrompt: chosen ? chosen.text : null,
+      promptAuthorName: chosen ? chosen.authorName : null,
+      finishedPlayerIds: [],
+      votedPlayerIds: [],
+      submissions: [],
+      votesByVoterId: {},
+    },
+    secrets: {
+      promptsByPlayerId: {},
+      drawingsByPlayerId: {},
+      votesByVoterId: {},
+    },
+  };
+}
+
 function startGameForLobby(
   internal: InternalLobby,
   gameId: GameId,
@@ -741,7 +862,8 @@ function startGameForLobby(
     return null;
   }
 
-  const totalRounds = MATCH_TOTAL_ROUNDS[gameId];
+  const totalRounds =
+    gameId === 'prompt-draw' ? Math.max(2, players.length) : MATCH_TOTAL_ROUNDS[gameId];
   const series = ensureMatchSeries(internal, gameId, totalRounds, forceNewSeries);
 
   if (gameId === 'dompic-wave') {
@@ -790,6 +912,22 @@ function startGameForLobby(
     const { state, secrets } = createBetchaState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.betcha = secrets;
+    return null;
+  }
+
+  if (gameId === 'dompic-sketch') {
+    if (players.length < 2 || players.length > 20) return 'DompicSketch requires 2 to 20 players.';
+    const { state, secrets } = createSketchState(players, series.roundNumber, series);
+    internal.state.activeGame = state;
+    internal.secrets.sketch = secrets;
+    return null;
+  }
+
+  if (gameId === 'prompt-draw') {
+    if (players.length < 2 || players.length > 20) return 'PromptDraw requires 2 to 20 players.';
+    const { state, secrets } = createPromptDrawState(series.roundNumber, series);
+    internal.state.activeGame = state;
+    internal.secrets.promptDraw = secrets;
     return null;
   }
 
@@ -930,6 +1068,78 @@ function advanceChessAfterMatchEnd(internal: InternalLobby, game: ChessGameState
     game.eliminatedOrder,
   );
   internal.state.activeGame = nextBracket;
+}
+
+function finishSketchRound(
+  internal: InternalLobby,
+  game: DompicSketchGameState,
+  reasonHeadline: string,
+) {
+  const secretWord = internal.secrets.sketch?.secretWord || '';
+  game.phase = 'results';
+  game.revealedWord = secretWord;
+  if (internal.secrets.sketch) {
+    internal.secrets.sketch.drawingEndsAt = null;
+  }
+
+  const playersSorted = internal.state.players
+    .map((p) => ({
+      playerId: p.id,
+      playerName: p.name,
+      pts: game.roundPointsByPlayerId[p.id] || 0,
+      isDrawer: p.id === game.drawerId,
+    }))
+    .sort((a, b) => b.pts - a.pts || a.playerName.localeCompare(b.playerName));
+
+  let rank = 1;
+  const awards: RoundAward[] = playersSorted.map((entry, idx) => {
+    if (idx > 0 && entry.pts !== playersSorted[idx - 1].pts) {
+      rank = idx + 1;
+    }
+    return {
+      playerId: entry.playerId,
+      playerName: entry.playerName,
+      placement: rank,
+      pointsAwarded: entry.pts,
+      winAwarded: 0,
+      detail: entry.isDrawer
+        ? `Drawer (${game.guessedPlayerIds.length} guessed right)`
+        : game.guessedPlayerIds.includes(entry.playerId)
+        ? 'Guessed the word (+3 pts)'
+        : 'Did not guess in time',
+    };
+  });
+
+  const matchPointUpdates = Object.fromEntries(
+    playersSorted.map((entry) => [entry.playerId, entry.pts]),
+  );
+
+  finalizeMultiRoundOutcome(
+    internal,
+    game,
+    'dompic-sketch',
+    'DompicSketch',
+    awards,
+    matchPointUpdates,
+    matchPointUpdates,
+    reasonHeadline,
+    `Word was "${secretWord}". ${game.guessedPlayerIds.length} guessed correctly.`,
+  );
+}
+
+function sanitizeDrawingStrokes(rawStrokes: DrawingStroke[]): DrawingStroke[] {
+  if (!Array.isArray(rawStrokes)) return [];
+  return rawStrokes.slice(-300).map((s, idx) => ({
+    id: String(s?.id || `s-${idx}`).slice(0, 48),
+    color: typeof s?.color === 'string' ? s.color.slice(0, 24) : '#111827',
+    size: Math.max(2, Math.min(40, Number(s?.size) || 6)),
+    points: Array.isArray(s?.points)
+      ? s.points.slice(0, 400).map((pt) => [
+          Math.max(0, Math.min(1, Number(pt?.[0]) || 0)),
+          Math.max(0, Math.min(1, Number(pt?.[1]) || 0)),
+        ])
+      : [],
+  }));
 }
 
 function handleMessage(conn: ClientConnection, raw: string) {
@@ -1831,6 +2041,240 @@ function handleMessage(conn: ClientConnection, raw: string) {
     }
   }
 
+  // --- DompicSketch Actions ---
+  if (game.gameId === 'dompic-sketch') {
+    const secret = internal.secrets.sketch;
+    if (!secret) return;
+
+    if (msg.type === 'sketch:set_word' && game.phase === 'word_pick') {
+      if (msg.playerId !== game.drawerId || !ownsPlayer(msg.playerId)) return;
+      const cleanWord = msg.word.trim().replace(/\s+/g, ' ').slice(0, 32);
+      if (cleanWord.length < 2) return;
+
+      secret.secretWord = cleanWord;
+      secret.drawingEndsAt = Date.now() + 60_000;
+      game.wordHint = maskWordHint(cleanWord);
+      game.wordLength = cleanWord.replace(/\s+/g, '').length;
+      game.strokes = [];
+      game.timeRemaining = 60;
+      game.phase = 'drawing';
+      game.chat = [
+        {
+          id: makeId('schat'),
+          playerId: 'system',
+          playerName: 'DompicSketch',
+          text: `${game.drawerName} chose a word! You have 60 seconds to guess.`,
+          isCorrect: false,
+          isSystem: true,
+          timestamp: Date.now(),
+        },
+      ];
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'sketch:stroke' && game.phase === 'drawing') {
+      if (msg.playerId !== game.drawerId || !ownsPlayer(msg.playerId)) return;
+      const clean = sanitizeDrawingStrokes([msg.stroke])[0];
+      if (!clean || clean.points.length === 0) return;
+      const existingIdx = game.strokes.findIndex((s) => s.id === clean.id);
+      if (existingIdx >= 0) {
+        game.strokes[existingIdx] = clean;
+      } else if (game.strokes.length < 300) {
+        game.strokes.push(clean);
+      }
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'sketch:undo' && game.phase === 'drawing') {
+      if (msg.playerId !== game.drawerId || !ownsPlayer(msg.playerId)) return;
+      game.strokes.pop();
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'sketch:clear' && game.phase === 'drawing') {
+      if (msg.playerId !== game.drawerId || !ownsPlayer(msg.playerId)) return;
+      game.strokes = [];
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'sketch:guess' && game.phase === 'drawing') {
+      if (!ownsPlayer(msg.playerId) || msg.playerId === game.drawerId) return;
+      const player = internal.state.players.find((p) => p.id === msg.playerId);
+      if (!player) return;
+
+      const cleanText = msg.text.trim().slice(0, 64);
+      if (!cleanText) return;
+      if (game.guessedPlayerIds.includes(player.id)) return;
+
+      const normalizedGuess = cleanText.toLowerCase().replace(/\s+/g, ' ');
+      const normalizedSecret = secret.secretWord.trim().toLowerCase().replace(/\s+/g, ' ');
+
+      if (normalizedSecret && normalizedGuess === normalizedSecret) {
+        game.guessedPlayerIds.push(player.id);
+        game.roundPointsByPlayerId[player.id] = (game.roundPointsByPlayerId[player.id] || 0) + 3;
+        game.roundPointsByPlayerId[game.drawerId] =
+          (game.roundPointsByPlayerId[game.drawerId] || 0) + 1;
+        game.chat = [
+          ...game.chat,
+          {
+            id: makeId('schat'),
+            playerId: player.id,
+            playerName: player.name,
+            text: `${player.name} guessed the word! (+3 pts)`,
+            isCorrect: true,
+            isSystem: true,
+            timestamp: Date.now(),
+          },
+        ].slice(-80);
+
+        const totalGuessers = internal.state.players.filter((p) => p.id !== game.drawerId).length;
+        if (game.guessedPlayerIds.length >= totalGuessers) {
+          finishSketchRound(internal, game, 'Everyone guessed the word!');
+        }
+      } else {
+        game.chat = [
+          ...game.chat,
+          {
+            id: makeId('schat'),
+            playerId: player.id,
+            playerName: player.name,
+            text: cleanText,
+            isCorrect: false,
+            timestamp: Date.now(),
+          },
+        ].slice(-80);
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+  }
+
+  // --- PromptDraw Actions ---
+  if (game.gameId === 'prompt-draw') {
+    const secret = internal.secrets.promptDraw;
+    if (!secret) return;
+
+    if (msg.type === 'promptdraw:submit_prompt' && game.phase === 'prompt_submit') {
+      if (!ownsPlayer(msg.playerId)) return;
+      if (game.submittedPromptIds.includes(msg.playerId)) return;
+      const cleanPrompt = msg.prompt.trim().replace(/\s+/g, ' ').slice(0, 90);
+      if (cleanPrompt.length < 2) return;
+
+      game.submittedPromptIds.push(msg.playerId);
+      secret.promptsByPlayerId[msg.playerId] = cleanPrompt;
+
+      if (game.submittedPromptIds.length >= internal.state.players.length) {
+        const pool = shuffle(
+          internal.state.players.map((p) => ({
+            id: makeId('pd'),
+            authorId: p.id,
+            authorName: p.name,
+            text: secret.promptsByPlayerId[p.id] || `Draw ${p.name}'s idea`,
+          })),
+        );
+        const chosen = pool.pop()!;
+        if (internal.matchSeries) {
+          internal.matchSeries.promptPool = pool;
+        }
+        game.activePrompt = chosen.text;
+        game.promptAuthorName = chosen.authorName;
+        game.phase = 'drawing';
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'promptdraw:finish' && game.phase === 'drawing') {
+      if (!ownsPlayer(msg.playerId)) return;
+      if (game.finishedPlayerIds.includes(msg.playerId)) return;
+
+      game.finishedPlayerIds.push(msg.playerId);
+      secret.drawingsByPlayerId[msg.playerId] = sanitizeDrawingStrokes(msg.strokes);
+
+      if (game.finishedPlayerIds.length >= internal.state.players.length) {
+        game.submissions = shuffle(internal.state.players).map((p) => ({
+          playerId: p.id,
+          playerName: p.name,
+          strokes: secret.drawingsByPlayerId[p.id] || [],
+          votes: 0,
+          pointsAwarded: 0,
+        }));
+        game.phase = 'voting';
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'promptdraw:vote' && game.phase === 'voting') {
+      if (!ownsPlayer(msg.voterId)) return;
+      if (game.votedPlayerIds.includes(msg.voterId)) return;
+      if (!internal.state.players.some((p) => p.id === msg.targetPlayerId)) return;
+      if (internal.state.players.length >= 2 && msg.targetPlayerId === msg.voterId) return;
+
+      game.votedPlayerIds.push(msg.voterId);
+      secret.votesByVoterId[msg.voterId] = msg.targetPlayerId;
+
+      if (game.votedPlayerIds.length >= internal.state.players.length) {
+        const voteCounts: Record<string, number> = {};
+        for (const p of internal.state.players) voteCounts[p.id] = 0;
+        for (const targetId of Object.values(secret.votesByVoterId)) {
+          voteCounts[targetId] = (voteCounts[targetId] || 0) + 1;
+        }
+
+        const updatedSubmissions = game.submissions
+          .map((sub) => ({
+            ...sub,
+            votes: voteCounts[sub.playerId] || 0,
+          }))
+          .sort((a, b) => b.votes - a.votes || a.playerName.localeCompare(b.playerName));
+
+        const awards = computePlacementAwards(
+          updatedSubmissions,
+          (s) => -s.votes,
+          (s) => `${s.votes} ${s.votes === 1 ? 'vote' : 'votes'}`,
+        );
+
+        const awardMap = new Map(awards.map((a) => [a.playerId, a.pointsAwarded]));
+        game.submissions = updatedSubmissions.map((sub) => ({
+          ...sub,
+          pointsAwarded: awardMap.get(sub.playerId) || 0,
+        }));
+        game.votesByVoterId = { ...secret.votesByVoterId };
+        game.phase = 'results';
+
+        const winners = awards.filter((a) => a.winAwarded > 0);
+        const headline =
+          winners.length > 1
+            ? `Tie! ${winners.map((w) => w.playerName).join(' & ')}`
+            : `${winners[0]?.playerName || 'Winner'} won the vote!`;
+
+        const matchPointUpdates = Object.fromEntries(awards.map((a) => [a.playerId, a.pointsAwarded]));
+
+        finalizeMultiRoundOutcome(
+          internal,
+          game,
+          'prompt-draw',
+          'PromptDraw',
+          awards,
+          matchPointUpdates,
+          voteCounts,
+          headline,
+          `Prompt: "${game.activePrompt || ''}".`,
+        );
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+  }
+
   // --- Custom Sandbox Games ---
   if (game.gameId === 'custom') {
     if (msg.type === 'custom:action' && !game.runtime.finished) {
@@ -1974,10 +2418,29 @@ async function startServer() {
     });
   });
 
-  // 1-second timer tick for Custom Block Games with active countdowns
+  // 1-second timer tick for Custom Block Games & DompicSketch 60s countdown
   setInterval(() => {
     for (const [code, internal] of lobbies.entries()) {
       const active = internal.state.activeGame;
+      if (
+        active &&
+        active.gameId === 'dompic-sketch' &&
+        active.phase === 'drawing' &&
+        internal.secrets.sketch?.drawingEndsAt
+      ) {
+        const remaining = Math.max(
+          0,
+          Math.ceil((internal.secrets.sketch.drawingEndsAt - Date.now()) / 1000),
+        );
+        if (remaining !== active.timeRemaining) {
+          active.timeRemaining = remaining;
+          if (remaining <= 0) {
+            finishSketchRound(internal, active, "Time's up!");
+          }
+          broadcastLobby(code);
+        }
+      }
+
       if (
         active &&
         active.gameId === 'custom' &&

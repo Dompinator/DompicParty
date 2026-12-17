@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import type { CustomGameDefinition } from '../shared/customGameTypes';
-import { getGameCatalogEntry } from '../shared/games';
+import { GAME_CATALOG, getGameCatalogEntry } from '../shared/games';
 import type { ClientMessage, GameId, LobbyState } from '../shared/types';
 import { GameCover } from './GameCover';
 import { LeaderboardPanel } from './LeaderboardPanel';
@@ -150,7 +150,7 @@ export function LobbyView({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#ff65ad]/50 bg-[#ff65ad]/16 px-3.5 py-1.5 text-xs font-extrabold text-white transition-colors hover:bg-[#ff65ad]/26 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <Gamepad2 className="h-3.5 w-3.5 text-[#ff9acb]" />
-                  Games ({6 + allCommunityGames.length})
+                  Games ({GAME_CATALOG.length + allCommunityGames.length})
                 </button>
 
                 <button

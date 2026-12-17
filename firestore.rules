@@ -12,6 +12,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -146,6 +150,66 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidRoomDoc(data) {
+      return data.keys().hasAll([
+        'code',
+        'name',
+        'isPublic',
+        'hasPassword',
+        'roomPassword',
+        'hostClientId',
+        'hostName',
+        'playerCount',
+        'activeGameName',
+        'lobbyState',
+        'secrets',
+        'matchSeries',
+        'createdAt',
+        'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'code',
+        'name',
+        'isPublic',
+        'hasPassword',
+        'roomPassword',
+        'hostClientId',
+        'hostName',
+        'playerCount',
+        'activeGameName',
+        'lobbyState',
+        'secrets',
+        'matchSeries',
+        'createdAt',
+        'updatedAt'
+      ])
+      && isValidRoomCode(data.code)
+      && data.name is string
+      && data.name.size() >= 1
+      && data.name.size() <= 48
+      && data.isPublic is bool
+      && data.hasPassword is bool
+      && data.roomPassword is string
+      && data.roomPassword.size() <= 32
+      && ((data.hasPassword == false && data.roomPassword.size() == 0) || (data.hasPassword == true && data.roomPassword.size() >= 1))
+      && data.hostClientId is string
+      && data.hostClientId.size() >= 1
+      && data.hostClientId.size() <= 64
+      && data.hostName is string
+      && data.hostName.size() >= 1
+      && data.hostName.size() <= 32
+      && data.playerCount is int
+      && data.playerCount >= 1
+      && data.playerCount <= 32
+      && data.activeGameName is string
+      && data.activeGameName.size() <= 64
+      && data.lobbyState is map
+      && data.secrets is map
+      && data.matchSeries is map
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     // Owner-only private user profiles (Strict PII Isolation)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -224,6 +288,43 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(gameId)
         && existing().authorUid == request.auth.uid;
+    }
+
+    // Live Multiplayer Lobby Rooms (No PII; strict schema & query bounds)
+    match /rooms/{roomCode} {
+      allow get: if isValidRoomCode(roomCode);
+      allow list: if existing().isPublic == true;
+
+      allow create: if isValidRoomCode(roomCode)
+        && isValidRoomDoc(incoming())
+        && incoming().code == roomCode
+        && incoming().playerCount >= 1
+        && incoming().playerCount <= 2
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidRoomCode(roomCode)
+        && isValidRoomDoc(incoming())
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'isPublic',
+          'hasPassword',
+          'roomPassword',
+          'hostClientId',
+          'hostName',
+          'playerCount',
+          'activeGameName',
+          'lobbyState',
+          'secrets',
+          'matchSeries',
+          'updatedAt'
+        ]);
+
+      allow delete: if isValidRoomCode(roomCode)
+        && existing().playerCount <= 1;
     }
   }
 }

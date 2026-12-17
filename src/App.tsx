@@ -10,10 +10,12 @@ import { Sidebar, type MainMenuTab } from './components/Sidebar';
 import { ChessGame } from './components/games/ChessGame';
 import { CustomGameView } from './components/games/CustomGameView';
 import { DompicFrequencyGame } from './components/games/DompicFrequencyGame';
+import { DompicSketchGame } from './components/games/DompicSketchGame';
 import { DompicTowerGame } from './components/games/DompicTowerGame';
 import { DompicWaveGame } from './components/games/DompicWaveGame';
 import { IBetchaGame } from './components/games/IBetchaGame';
 import { ImposterGame } from './components/games/ImposterGame';
+import { PromptDrawGame } from './components/games/PromptDrawGame';
 import { SandboxView } from './components/sandbox/SandboxView';
 import { useAuth } from './hooks/useAuth';
 import { useLobbySocket } from './hooks/useLobbySocket';
@@ -39,7 +41,7 @@ export default function App() {
     error,
     clearError,
     send,
-  } = useLobbySocket();
+  } = useLobbySocket(communityGames);
 
   const [activeTab, setActiveTab] = useState<MainMenuTab>('discover');
   const [modalMode, setModalMode] = useState<'create' | 'join' | null>(null);
@@ -110,6 +112,10 @@ export default function App() {
         return <ImposterGame lobby={lobby} game={game} clientId={clientId} send={send} />;
       case 'i-betcha':
         return <IBetchaGame lobby={lobby} game={game} clientId={clientId} send={send} />;
+      case 'dompic-sketch':
+        return <DompicSketchGame lobby={lobby} game={game} clientId={clientId} send={send} />;
+      case 'prompt-draw':
+        return <PromptDrawGame lobby={lobby} game={game} clientId={clientId} send={send} />;
       case 'custom':
         return <CustomGameView lobby={lobby} game={game} clientId={clientId} send={send} />;
     }
