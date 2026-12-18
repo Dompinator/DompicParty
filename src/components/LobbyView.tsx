@@ -66,6 +66,10 @@ export function LobbyView({
       : null;
   const selectedBuiltIn = getGameCatalogEntry(lobby.selectedGameId);
 
+  const myPrimaryPlayer = lobby.players.find(
+    (p) => p.ownerClientId === clientId && !p.isLocalExtra,
+  ) || lobby.players.find((p) => p.ownerClientId === clientId);
+
   const activeName = selectedCustom ? selectedCustom.name : selectedBuiltIn.name;
   const activeMinPlayers = selectedCustom ? selectedCustom.minPlayers : selectedBuiltIn.minPlayers;
   const activeMaxPlayers = selectedCustom ? selectedCustom.maxPlayers : selectedBuiltIn.maxPlayers;
@@ -177,6 +181,23 @@ export function LobbyView({
                   )}
                   {copiedLink ? 'Link Copied' : 'Invite Link'}
                 </button>
+                {myPrimaryPlayer && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      send({ type: 'lobby:toggle_ready', playerId: myPrimaryPlayer.id })
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      myPrimaryPlayer.ready
+                        ? 'border-[#34d399]/50 bg-[#34d399]/18 text-[#a7f3d0]'
+                        : 'border-white/12 bg-white/[0.04] text-[#e7deed] hover:bg-white/[0.09]'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    {myPrimaryPlayer.ready ? 'Ready' : 'Ready Up'}
+                  </button>
+                )}
+
                 {isHost && (
                   <>
                     <button
@@ -330,15 +351,19 @@ export function LobbyView({
                       {player.name}
                     </div>
                     <div className="mt-0.5 text-[11px] text-[#a99fb3]">
-                      {player.isHost
-                        ? 'Host'
-                        : player.isLocalExtra
-                        ? 'Local slot'
-                        : isMine
-                        ? 'You'
-                        : player.connected
-                        ? 'Online'
-                        : 'Offline'}
+                      {player.ready ? (
+                        <span className="font-bold text-[#34d399]">Ready</span>
+                      ) : player.isHost ? (
+                        'Host'
+                      ) : player.isLocalExtra ? (
+                        'Local slot'
+                      ) : isMine ? (
+                        'You'
+                      ) : player.connected ? (
+                        'Online'
+                      ) : (
+                        'Offline'
+                      )}
                     </div>
                   </div>
                 );
@@ -506,8 +531,15 @@ export function LobbyView({
           </section>
         </section>
 
-        {/* Leaderboard */}
-        <LeaderboardPanel players={lobby.players} roundHistory={lobby.roundHistory} />
+        {/* Standings & Chat */}
+        <LeaderboardPanel
+          players={lobby.players}
+          roundHistory={lobby.roundHistory}
+          chat={lobby.chat}
+          viewerName={myPrimaryPlayer?.name || 'Player'}
+          isHost={isHost}
+          send={send}
+        />
       </div>
 
       <LobbyGamesModal

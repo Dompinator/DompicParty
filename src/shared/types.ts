@@ -37,6 +37,7 @@ export interface Player {
   ownerClientId: string;
   connected: boolean;
   isLocalExtra?: boolean;
+  ready?: boolean;
 }
 
 export interface RoundAward {
@@ -244,6 +245,7 @@ export interface IBetchaGameState {
 // --- Shared Canvas Stroke ---
 export interface DrawingStroke {
   id: string;
+  kind?: 'stroke' | 'fill';
   color: string;
   size: number;
   points: Array<[number, number]>;
@@ -350,6 +352,16 @@ export interface PublicRoomSummary {
   createdAt: number;
 }
 
+export interface LobbyChatMessage {
+  id: string;
+  playerId: string;
+  playerName: string;
+  text: string;
+  emoji?: string;
+  isSystem?: boolean;
+  timestamp: number;
+}
+
 export interface LobbyState {
   code: string;
   name: string;
@@ -363,6 +375,7 @@ export interface LobbyState {
   activeGame: ActiveGameState | null;
   lastRoundSummary: RoundSummary | null;
   roundHistory: RoundSummary[];
+  chat?: LobbyChatMessage[];
   createdAt: number;
 }
 
@@ -382,6 +395,8 @@ export type ClientMessage =
       password?: string;
       clientId: string;
       playAlone?: boolean;
+      initialGameId?: GameId;
+      initialCustomGameId?: string;
     }
   | { type: 'lobby:join'; code: string; playerName: string; password?: string; clientId: string }
   | { type: 'lobby:rejoin'; code: string; clientId: string }
@@ -394,6 +409,10 @@ export type ClientMessage =
   | { type: 'lobby:add_local_player'; name: string }
   | { type: 'lobby:remove_player'; playerId: string }
   | { type: 'lobby:select_game'; gameId: GameId; customGameId?: string }
+  | { type: 'lobby:chat'; playerName: string; text: string }
+  | { type: 'lobby:react'; playerName: string; emoji: string }
+  | { type: 'lobby:toggle_ready'; playerId: string }
+  | { type: 'lobby:reset_scores' }
   | { type: 'game:start'; gameId: GameId; customGameId?: string }
   | { type: 'game:next_round' }
   | { type: 'game:return_to_lobby' }

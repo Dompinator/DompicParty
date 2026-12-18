@@ -909,17 +909,21 @@ function finishSketchRound(
 
 function sanitizeDrawingStrokes(rawStrokes: DrawingStroke[]): DrawingStroke[] {
   if (!Array.isArray(rawStrokes)) return [];
-  return rawStrokes.slice(-150).map((s, idx) => ({
-    id: String(s?.id || `s-${idx}`).slice(0, 48),
-    color: typeof s?.color === 'string' ? s.color.slice(0, 24) : '#111827',
-    size: Math.max(2, Math.min(40, Number(s?.size) || 6)),
-    points: Array.isArray(s?.points)
-      ? s.points.slice(0, 300).map((pt) => [
-          Math.max(0, Math.min(1, Number(pt?.[0]) || 0)),
-          Math.max(0, Math.min(1, Number(pt?.[1]) || 0)),
-        ])
-      : [],
-  }));
+  return rawStrokes.slice(-150).map((s, idx) => {
+    const isFill = s?.kind === 'fill';
+    return {
+      id: String(s?.id || `s-${idx}`).slice(0, 48),
+      kind: isFill ? 'fill' : 'stroke',
+      color: typeof s?.color === 'string' ? s.color.slice(0, 24) : '#111827',
+      size: isFill ? 1 : Math.max(2, Math.min(40, Number(s?.size) || 6)),
+      points: Array.isArray(s?.points)
+        ? s.points.slice(0, isFill ? 1 : 300).map((pt) => [
+            Math.max(0, Math.min(1, Number(pt?.[0]) || 0)),
+            Math.max(0, Math.min(1, Number(pt?.[1]) || 0)),
+          ])
+        : [],
+    };
+  });
 }
 
 function advanceChessAfterMatchEnd(
@@ -1210,6 +1214,21 @@ export function subscribeFirestoreRoom(
   );
 }
 
+export async function lookupFirestoreRoomMeta(
+  roomCode: string,
+): Promise<{ exists: boolean; hasPassword: boolean }> {
+  const cleanCode = roomCode.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  if (cleanCode.length < 4) return { exists: false, hasPassword: false };
+  try {
+    const snap = await getDoc(doc(db, 'rooms', cleanCode));
+    if (!snap.exists()) return { exists: false, hasPassword: false };
+    const data = snap.data() as Record<string, unknown>;
+    return { exists: true, hasPassword: Boolean(data.hasPassword) };
+  } catch {
+    return { exists: false, hasPassword: false };
+  }
+}
+
 export async function createFirestoreRoom(
   msg: Extract<ClientMessage, { type: 'lobby:create' }>,
 ): Promise<{ ok: true; code: string } | { ok: false; message: string }> {
@@ -1253,6 +1272,13 @@ export async function createFirestoreRoom(
     code = makeRoomCode();
   }
 
+  const validInitialGame: GameId =
+    msg.initialGameId && msg.initialGameId in GAME_NAMES ? msg.initialGameId : 'dompic-wave';
+  const initialCustomId =
+    validInitialGame === 'custom' && msg.initialCustomGameId
+      ? msg.initialCustomGameId.slice(0, 64)
+      : null;
+
   const lobby: LobbyState = {
     code,
     name: cleanRoomName,
@@ -1260,10 +1286,12 @@ export async function createFirestoreRoom(
     hasPassword: Boolean(cleanPassword),
     hostClientId: clientId,
     players,
-    selectedGameId: 'dompic-wave',
+    selectedGameId: validInitialGame,
+    selectedCustomGameId: initialCustomId,
     activeGame: null,
     lastRoundSummary: null,
     roundHistory: [],
+    chat: [],
     createdAt: Date.now(),
   };
 
@@ -1531,6 +1559,68 @@ export async function dispatchFirestoreRoomAction(
         internal.state.selectedGameId = msg.gameId;
         internal.state.selectedCustomGameId =
           msg.gameId === 'custom' ? msg.customGameId || null : null;
+        mutated = true;
+      } else if (msg.type === 'lobby:chat') {
+        const cleanText = String(msg.text || '').trim().slice(0, 140);
+        if (!cleanText) return;
+        const ownerPlayer = internal.state.players.find((p) => p.ownerClientId === clientId);
+        const senderName = (ownerPlayer?.name || msg.playerName || 'Player').trim().slice(0, 18);
+        internal.state.chat = [
+          ...(internal.state.chat || []),
+          {
+            id: makeId('lchat'),
+            playerId: ownerPlayer?.id || clientId,
+            playerName: senderName,
+            text: cleanText,
+            timestamp: Date.now(),
+          },
+        ].slice(-50);
+        mutated = true;
+      } else if (msg.type === 'lobby:react') {
+        const cleanEmoji = String(msg.emoji || '').trim().slice(0, 12);
+        if (!cleanEmoji) return;
+        const ownerPlayer = internal.state.players.find((p) => p.ownerClientId === clientId);
+        const senderName = (ownerPlayer?.name || msg.playerName || 'Player').trim().slice(0, 18);
+        internal.state.chat = [
+          ...(internal.state.chat || []),
+          {
+            id: makeId('lreact'),
+            playerId: ownerPlayer?.id || clientId,
+            playerName: senderName,
+            text: `${senderName}: ${cleanEmoji}`,
+            emoji: cleanEmoji,
+            isSystem: true,
+            timestamp: Date.now(),
+          },
+        ].slice(-50);
+        mutated = true;
+      } else if (msg.type === 'lobby:toggle_ready') {
+        const target = internal.state.players.find(
+          (p) => p.id === msg.playerId && p.ownerClientId === clientId,
+        );
+        if (!target) return;
+        target.ready = !target.ready;
+        mutated = true;
+      } else if (msg.type === 'lobby:reset_scores') {
+        if (!isHost) return;
+        for (const p of internal.state.players) {
+          p.wins = 0;
+          p.points = 0;
+          p.ready = false;
+        }
+        internal.state.lastRoundSummary = null;
+        internal.state.roundHistory = [];
+        internal.state.chat = [
+          ...(internal.state.chat || []),
+          {
+            id: makeId('lsys'),
+            playerId: 'system',
+            playerName: 'System',
+            text: 'Host reset lobby standings for a fresh series.',
+            isSystem: true,
+            timestamp: Date.now(),
+          },
+        ].slice(-50);
         mutated = true;
       } else if (msg.type === 'game:start') {
         if (!isHost) return;

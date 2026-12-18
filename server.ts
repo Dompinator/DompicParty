@@ -1129,17 +1129,21 @@ function finishSketchRound(
 
 function sanitizeDrawingStrokes(rawStrokes: DrawingStroke[]): DrawingStroke[] {
   if (!Array.isArray(rawStrokes)) return [];
-  return rawStrokes.slice(-300).map((s, idx) => ({
-    id: String(s?.id || `s-${idx}`).slice(0, 48),
-    color: typeof s?.color === 'string' ? s.color.slice(0, 24) : '#111827',
-    size: Math.max(2, Math.min(40, Number(s?.size) || 6)),
-    points: Array.isArray(s?.points)
-      ? s.points.slice(0, 400).map((pt) => [
-          Math.max(0, Math.min(1, Number(pt?.[0]) || 0)),
-          Math.max(0, Math.min(1, Number(pt?.[1]) || 0)),
-        ])
-      : [],
-  }));
+  return rawStrokes.slice(-300).map((s, idx) => {
+    const isFill = s?.kind === 'fill';
+    return {
+      id: String(s?.id || `s-${idx}`).slice(0, 48),
+      kind: isFill ? 'fill' : 'stroke',
+      color: typeof s?.color === 'string' ? s.color.slice(0, 24) : '#111827',
+      size: isFill ? 1 : Math.max(2, Math.min(40, Number(s?.size) || 6)),
+      points: Array.isArray(s?.points)
+        ? s.points.slice(0, isFill ? 1 : 400).map((pt) => [
+            Math.max(0, Math.min(1, Number(pt?.[0]) || 0)),
+            Math.max(0, Math.min(1, Number(pt?.[1]) || 0)),
+          ])
+        : [],
+    };
+  });
 }
 
 function handleMessage(conn: ClientConnection, raw: string) {
@@ -1237,6 +1241,13 @@ function handleMessage(conn: ClientConnection, raw: string) {
       });
     }
 
+    const validInitialGame: GameId =
+      msg.initialGameId && msg.initialGameId in GAME_NAMES ? msg.initialGameId : 'dompic-wave';
+    const initialCustomId =
+      validInitialGame === 'custom' && msg.initialCustomGameId
+        ? msg.initialCustomGameId.slice(0, 64)
+        : null;
+
     const lobby: LobbyState = {
       code,
       name: cleanRoomName,
@@ -1244,10 +1255,12 @@ function handleMessage(conn: ClientConnection, raw: string) {
       hasPassword: Boolean(cleanPassword),
       hostClientId: clientId,
       players,
-      selectedGameId: 'dompic-wave',
+      selectedGameId: validInitialGame,
+      selectedCustomGameId: initialCustomId,
       activeGame: null,
       lastRoundSummary: null,
       roundHistory: [],
+      chat: [],
       createdAt: Date.now(),
     };
 
@@ -1418,6 +1431,82 @@ function handleMessage(conn: ClientConnection, raw: string) {
     if (!isHost) return;
     internal.state.selectedGameId = msg.gameId;
     internal.state.selectedCustomGameId = msg.gameId === 'custom' ? msg.customGameId || null : null;
+    broadcastLobby(code);
+    return;
+  }
+
+  if (msg.type === 'lobby:chat') {
+    const cleanText = String(msg.text || '').trim().slice(0, 140);
+    if (!cleanText) return;
+    const ownerPlayer = internal.state.players.find((p) => p.ownerClientId === clientId);
+    const senderName = (ownerPlayer?.name || msg.playerName || 'Player').trim().slice(0, 18);
+    const nextChat = [
+      ...(internal.state.chat || []),
+      {
+        id: makeId('lchat'),
+        playerId: ownerPlayer?.id || clientId,
+        playerName: senderName,
+        text: cleanText,
+        timestamp: Date.now(),
+      },
+    ].slice(-50);
+    internal.state.chat = nextChat;
+    broadcastLobby(code);
+    return;
+  }
+
+  if (msg.type === 'lobby:react') {
+    const cleanEmoji = String(msg.emoji || '').trim().slice(0, 12);
+    if (!cleanEmoji) return;
+    const ownerPlayer = internal.state.players.find((p) => p.ownerClientId === clientId);
+    const senderName = (ownerPlayer?.name || msg.playerName || 'Player').trim().slice(0, 18);
+    const nextChat = [
+      ...(internal.state.chat || []),
+      {
+        id: makeId('lreact'),
+        playerId: ownerPlayer?.id || clientId,
+        playerName: senderName,
+        text: `${senderName}: ${cleanEmoji}`,
+        emoji: cleanEmoji,
+        isSystem: true,
+        timestamp: Date.now(),
+      },
+    ].slice(-50);
+    internal.state.chat = nextChat;
+    broadcastLobby(code);
+    return;
+  }
+
+  if (msg.type === 'lobby:toggle_ready') {
+    const target = internal.state.players.find(
+      (p) => p.id === msg.playerId && p.ownerClientId === clientId,
+    );
+    if (!target) return;
+    target.ready = !target.ready;
+    broadcastLobby(code);
+    return;
+  }
+
+  if (msg.type === 'lobby:reset_scores') {
+    if (!isHost) return;
+    for (const p of internal.state.players) {
+      p.wins = 0;
+      p.points = 0;
+      p.ready = false;
+    }
+    internal.state.lastRoundSummary = null;
+    internal.state.roundHistory = [];
+    internal.state.chat = [
+      ...(internal.state.chat || []),
+      {
+        id: makeId('lsys'),
+        playerId: 'system',
+        playerName: 'System',
+        text: 'Host reset lobby standings for a fresh series.',
+        isSystem: true,
+        timestamp: Date.now(),
+      },
+    ].slice(-50);
     broadcastLobby(code);
     return;
   }

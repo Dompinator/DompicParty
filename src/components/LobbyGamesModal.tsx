@@ -1,4 +1,5 @@
-import { Blocks, Check, Code2, Gamepad2, Plus, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Blocks, Check, Code2, Gamepad2, Plus, Search, Shuffle, X } from 'lucide-react';
 import type { CustomGameDefinition } from '../shared/customGameTypes';
 import { GAME_CATALOG } from '../shared/games';
 import type { GameId } from '../shared/types';
@@ -27,7 +28,47 @@ export function LobbyGamesModal({
   onSelectCommunity,
   onOpenSandbox,
 }: LobbyGamesModalProps) {
+  const [searchText, setSearchText] = useState('');
+
+  const query = searchText.trim().toLowerCase();
+
+  const filteredOriginals = useMemo(
+    () =>
+      GAME_CATALOG.filter(
+        (g) =>
+          !query ||
+          g.name.toLowerCase().includes(query) ||
+          g.category.toLowerCase().includes(query),
+      ),
+    [query],
+  );
+
+  const filteredCommunity = useMemo(
+    () =>
+      communityGames.filter(
+        (cg) =>
+          !query ||
+          cg.name.toLowerCase().includes(query) ||
+          cg.category.toLowerCase().includes(query) ||
+          cg.createdBy.toLowerCase().includes(query),
+      ),
+    [communityGames, query],
+  );
+
   if (!open) return null;
+
+  const handleRandomPick = () => {
+    if (!isHost) return;
+    const totalCount = GAME_CATALOG.length + communityGames.length;
+    if (totalCount === 0) return;
+    const idx = Math.floor(Math.random() * totalCount);
+    if (idx < GAME_CATALOG.length) {
+      onSelectOriginal(GAME_CATALOG[idx].id as Exclude<GameId, 'custom'>);
+    } else {
+      onSelectCommunity(communityGames[idx - GAME_CATALOG.length]);
+    }
+    onClose();
+  };
 
   return (
     <div
@@ -54,14 +95,36 @@ export function LobbyGamesModal({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8c7f9b]" />
+              <input
+                type="text"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Search games…"
+                className="w-40 sm:w-48 rounded-xl border border-white/12 bg-[#130e1c] py-2 pl-8 pr-2.5 text-xs text-white placeholder:text-[#7c7189] focus:border-[#ff65ad] focus:outline-none"
+              />
+            </div>
+
+            {isHost && (
+              <button
+                type="button"
+                onClick={handleRandomPick}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#ffd184]/40 bg-[#ffd184]/14 px-3.5 py-2 text-xs font-bold text-[#ffd184] hover:bg-[#ffd184]/24 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Shuffle className="h-3.5 w-3.5" />
+                Random
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onOpenSandbox();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#a77aff]/40 bg-[#a77aff]/15 px-3.5 py-2 text-xs font-bold text-[#e3d4ff] hover:bg-[#a77aff]/25 cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#a77aff]/40 bg-[#a77aff]/15 px-3.5 py-2 text-xs font-bold text-[#e3d4ff] hover:bg-[#a77aff]/25 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5" />
               Create in Sandbox
@@ -85,12 +148,12 @@ export function LobbyGamesModal({
                 DompicORIGINALS
               </h3>
               <span className="font-mono text-xs text-[#ff9acb] tabular-nums">
-                {GAME_CATALOG.length} games
+                {filteredOriginals.length} games
               </span>
             </div>
 
             <div className="mt-3.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {GAME_CATALOG.map((game) => {
+              {filteredOriginals.map((game) => {
                 const selected = selectedGameId !== 'custom' && selectedGameId === game.id;
                 return (
                   <button
@@ -139,20 +202,20 @@ export function LobbyGamesModal({
                 Community
               </h3>
               <span className="font-mono text-xs text-[#c5a8ff] tabular-nums">
-                {communityGames.length} games
+                {filteredCommunity.length} games
               </span>
             </div>
 
-            {communityGames.length === 0 ? (
+            {filteredCommunity.length === 0 ? (
               <div className="mt-3.5 rounded-xl border border-white/8 bg-[#140f1e] px-5 py-8 text-center">
-                <p className="text-sm font-semibold text-white">No Community games yet</p>
+                <p className="text-sm font-semibold text-white">No Community games found</p>
                 <p className="mt-1 text-xs text-[#9b8fa8]">
                   Build and publish a custom Block Code or JS gamemode in the Sandbox to see it here!
                 </p>
               </div>
             ) : (
               <div className="mt-3.5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {communityGames.map((cg) => {
+                {filteredCommunity.map((cg) => {
                   const selected =
                     selectedGameId === 'custom' && selectedCustomGameId === cg.id;
                   return (

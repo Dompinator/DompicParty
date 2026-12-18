@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lock, X } from 'lucide-react';
+import { lookupFirestoreRoomMeta } from '../shared/firestoreLobbyEngine';
 import type { PublicRoomSummary } from '../shared/types';
+
+const PLAYER_NAME_KEY = 'dompic-party-player-name';
 
 interface LobbyModalProps {
   mode: 'create' | 'join' | null;
   selectedRoom: PublicRoomSummary | null;
   initialRoomCode?: string;
+  staticMode?: boolean;
+  defaultPlayerName?: string;
+  preselectedGameLabel?: string | null;
   error: string | null;
   onClose: () => void;
   onCreate: (opts: {
@@ -22,12 +28,21 @@ export function LobbyModal({
   mode,
   selectedRoom,
   initialRoomCode = '',
+  staticMode = false,
+  defaultPlayerName = '',
+  preselectedGameLabel = null,
   error,
   onClose,
   onCreate,
   onJoin,
 }: LobbyModalProps) {
-  const [name, setName] = useState('');
+  const [name, setName] = useState(() => {
+    try {
+      return window.localStorage.getItem(PLAYER_NAME_KEY) || defaultPlayerName;
+    } catch {
+      return defaultPlayerName;
+    }
+  });
   const [roomName, setRoomName] = useState('');
   const [isPublic, setIsPublic] = useState(true);
   const [usePassword, setUsePassword] = useState(false);
@@ -41,6 +56,9 @@ export function LobbyModal({
   useEffect(() => {
     setLocalError(null);
     setPassword('');
+    if (!name.trim() && defaultPlayerName) {
+      setName(defaultPlayerName);
+    }
     if (selectedRoom) {
       setCode(selectedRoom.code);
       setCodeHasPassword(selectedRoom.hasPassword);
@@ -51,7 +69,7 @@ export function LobbyModal({
       const id = window.setTimeout(() => inputRef.current?.focus(), 20);
       return () => window.clearTimeout(id);
     }
-  }, [mode, selectedRoom, initialRoomCode]);
+  }, [mode, selectedRoom, initialRoomCode, defaultPlayerName, name]);
 
   useEffect(() => {
     if (mode !== 'join' || selectedRoom) return;
@@ -61,20 +79,32 @@ export function LobbyModal({
       return;
     }
     let cancelled = false;
-    fetch(`/api/lobbies/${encodeURIComponent(clean)}`)
-      .then((r) => r.json())
-      .then((data: { exists?: boolean; hasPassword?: boolean }) => {
-        if (!cancelled) {
-          setCodeHasPassword(Boolean(data.exists && data.hasPassword));
-        }
-      })
-      .catch(() => {
-        // ignore network lookup error
-      });
+    if (staticMode) {
+      lookupFirestoreRoomMeta(clean)
+        .then((data) => {
+          if (!cancelled) {
+            setCodeHasPassword(Boolean(data.exists && data.hasPassword));
+          }
+        })
+        .catch(() => {
+          // ignore lookup failure
+        });
+    } else {
+      fetch(`/api/lobbies/${encodeURIComponent(clean)}`)
+        .then((r) => r.json())
+        .then((data: { exists?: boolean; hasPassword?: boolean }) => {
+          if (!cancelled) {
+            setCodeHasPassword(Boolean(data.exists && data.hasPassword));
+          }
+        })
+        .catch(() => {
+          // ignore network lookup error
+        });
+    }
     return () => {
       cancelled = true;
     };
-  }, [mode, selectedRoom, code]);
+  }, [mode, selectedRoom, code, staticMode]);
 
   useEffect(() => {
     if (!mode) return;
@@ -97,6 +127,11 @@ export function LobbyModal({
     if (!cleanName) {
       setLocalError('Enter your player name first.');
       return;
+    }
+    try {
+      window.localStorage.setItem(PLAYER_NAME_KEY, cleanName);
+    } catch {
+      // ignore storage errors
     }
     if (isCreate) {
       if (usePassword && !password.trim()) {
@@ -158,7 +193,9 @@ export function LobbyModal({
 
         <p className="mt-1.5 text-sm text-[#a99fb3]">
           {isCreate
-            ? 'Configure your room visibility, optional password, and player name.'
+            ? preselectedGameLabel
+              ? `Starting with ${preselectedGameLabel} selected.`
+              : 'Configure your room visibility, optional password, and player name.'
             : selectedRoom
             ? `Hosted by ${selectedRoom.hostName} · ${selectedRoom.playerCount}/${selectedRoom.maxPlayers} players`
             : 'Enter your name and the room code.'}

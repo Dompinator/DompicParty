@@ -1,8 +1,54 @@
+const MUTE_STORAGE_KEY = 'dompic-party-muted';
+
 class PartyAudioEngine {
   private ctx: AudioContext | null = null;
   private sweepOsc: OscillatorNode | null = null;
   private sweepGain: GainNode | null = null;
   private activeNodes = new Set<{ stop: () => void }>();
+  private muted = this.readInitialMuted();
+  private muteListeners = new Set<(muted: boolean) => void>();
+
+  private readInitialMuted(): boolean {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem(MUTE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
+
+  setMuted(next: boolean): void {
+    this.muted = next;
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(MUTE_STORAGE_KEY, next ? '1' : '0');
+      }
+    } catch {
+      // ignore storage errors
+    }
+    if (next) {
+      this.stopAll();
+    }
+    for (const cb of this.muteListeners) {
+      cb(next);
+    }
+  }
+
+  toggleMute(): boolean {
+    const next = !this.muted;
+    this.setMuted(next);
+    return next;
+  }
+
+  subscribeMute(cb: (muted: boolean) => void): () => void {
+    this.muteListeners.add(cb);
+    return () => {
+      this.muteListeners.delete(cb);
+    };
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -21,6 +67,7 @@ class PartyAudioEngine {
     durationSec: number,
     kind: 'sine' | 'piano',
   ): Promise<boolean> {
+    if (this.muted) return false;
     const ctx = this.ensureContext();
     if (!ctx) return false;
     if (ctx.state === 'suspended') {
@@ -42,6 +89,7 @@ class PartyAudioEngine {
   }
 
   playTone(frequency: number, durationSec = 1.25, harmonic = false) {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
@@ -101,6 +149,7 @@ class PartyAudioEngine {
   }
 
   playPianoNote(frequency: number, durationSec = 1.6) {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
@@ -168,6 +217,7 @@ class PartyAudioEngine {
   }
 
   startSweep(frequency: number) {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (ctx.state === 'suspended') {
@@ -215,6 +265,7 @@ class PartyAudioEngine {
   }
 
   playChime(kind: 'move' | 'win' | 'collapse') {
+    if (this.muted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     if (kind === 'move') {

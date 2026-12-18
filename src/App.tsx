@@ -20,7 +20,7 @@ import { SandboxView } from './components/sandbox/SandboxView';
 import { useAuth } from './hooks/useAuth';
 import { useLobbySocket } from './hooks/useLobbySocket';
 import type { CustomGameDefinition } from './shared/customGameTypes';
-import type { PublicRoomSummary } from './shared/types';
+import type { GameId, PublicRoomSummary } from './shared/types';
 import { partyAudio } from './utils/audio';
 
 export default function App() {
@@ -47,6 +47,11 @@ export default function App() {
   const [modalMode, setModalMode] = useState<'create' | 'join' | null>(null);
   const [selectedRoom, setSelectedRoom] = useState<PublicRoomSummary | null>(null);
   const [inviteCode, setInviteCode] = useState('');
+  const [pendingHostGame, setPendingHostGame] = useState<{
+    gameId: GameId;
+    customGameId?: string;
+    label?: string;
+  } | null>(null);
   const [sandboxState, setSandboxState] = useState<{
     open: boolean;
     editGame: CustomGameDefinition | null;
@@ -127,9 +132,10 @@ export default function App() {
     lobby?.players.find((p) => p.ownerClientId === clientId && !p.isLocalExtra)?.name ||
     'Creator';
 
-  const openHostDialog = () => {
+  const openHostDialog = (gameId?: GameId, customGameId?: string, label?: string) => {
     clearError();
     setSelectedRoom(null);
+    setPendingHostGame(gameId ? { gameId, customGameId, label } : null);
     setModalMode('create');
   };
 
@@ -260,7 +266,7 @@ export default function App() {
             onRefreshCommunity={() => {
               void refreshCommunityGames();
             }}
-            onOpenHost={openHostDialog}
+            onHostGame={(gameId, customGameId, label) => openHostDialog(gameId, customGameId, label)}
             onOpenInSandbox={(cg) => openSandboxWithOptionalGame(cg)}
           />
         )}
@@ -274,10 +280,14 @@ export default function App() {
         mode={modalMode}
         selectedRoom={selectedRoom}
         initialRoomCode={inviteCode}
+        staticMode={staticMode}
+        defaultPlayerName={profile?.displayName || user?.displayName || ''}
+        preselectedGameLabel={pendingHostGame?.label || null}
         error={error}
         onClose={() => {
           clearError();
           setSelectedRoom(null);
+          setPendingHostGame(null);
           setModalMode(null);
         }}
         onCreate={({ playerName, roomName, isPublic, password, playAlone }) => {
@@ -289,6 +299,8 @@ export default function App() {
             password,
             clientId,
             playAlone,
+            initialGameId: pendingHostGame?.gameId,
+            initialCustomGameId: pendingHostGame?.customGameId,
           });
         }}
         onJoin={({ playerName, code, password }) => {

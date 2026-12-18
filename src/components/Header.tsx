@@ -1,3 +1,7 @@
+import { useEffect, useState } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
+import { partyAudio } from '../utils/audio';
+
 interface HeaderProps {
   inLobby: boolean;
   roomCode?: string;
@@ -11,6 +15,10 @@ export function Header({
   onLogoClick,
   onLeaveLobby,
 }: HeaderProps) {
+  const [muted, setMuted] = useState(() => partyAudio.isMuted());
+
+  useEffect(() => partyAudio.subscribeMute(setMuted), []);
+
   return (
     <header className="sticky top-0 z-30 h-[72px] border-b border-white/10 bg-[#100d18]/85 backdrop-blur-md">
       <div className="mx-auto flex h-full max-w-[1440px] items-center justify-between gap-8 px-6">
@@ -49,7 +57,22 @@ export function Header({
           </span>
         )}
 
-        <div className="flex items-center shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => partyAudio.toggleMute()}
+            aria-label={muted ? 'Unmute sound effects' : 'Mute sound effects'}
+            title={muted ? 'Unmute sound' : 'Mute sound'}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              muted
+                ? 'border-[#ff65ad]/40 bg-[#ff65ad]/15 text-[#ffc0d9]'
+                : 'border-white/15 bg-white/[0.04] text-[#cfc2db] hover:text-white'
+            }`}
+          >
+            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+            <span className="hidden sm:inline">{muted ? 'Muted' : 'Sound'}</span>
+          </button>
+
           {inLobby && (
             <button
               type="button"

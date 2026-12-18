@@ -2,20 +2,20 @@ import { useMemo, useState } from 'react';
 import { Blocks, Code2, Gamepad2, Pencil, RefreshCw, Search, Trophy } from 'lucide-react';
 import type { CustomGameDefinition } from '../shared/customGameTypes';
 import { GAME_CATALOG } from '../shared/games';
-import type { GameCatalogEntry } from '../shared/types';
+import type { GameCatalogEntry, GameId } from '../shared/types';
 import { GameCover } from './GameCover';
 
 interface GameBrowserViewProps {
   communityGames: CustomGameDefinition[];
   onRefreshCommunity: () => void;
-  onOpenHost: () => void;
+  onHostGame: (gameId?: GameId, customGameId?: string, gameLabel?: string) => void;
   onOpenInSandbox: (game: CustomGameDefinition) => void;
 }
 
 export function GameBrowserView({
   communityGames,
   onRefreshCommunity,
-  onOpenHost,
+  onHostGame,
   onOpenInSandbox,
 }: GameBrowserViewProps) {
   const [queryText, setQueryText] = useState('');
@@ -154,7 +154,7 @@ export function GameBrowserView({
                   </button>
                   <button
                     type="button"
-                    onClick={onOpenHost}
+                    onClick={() => onHostGame(game.id, undefined, game.name)}
                     className="rounded-lg bg-[#ff65ad]/18 px-3 py-1.5 text-xs font-bold text-[#ff9acb] hover:bg-[#ff65ad]/28 cursor-pointer"
                   >
                     Host Lobby
@@ -236,7 +236,7 @@ export function GameBrowserView({
                   </button>
                   <button
                     type="button"
-                    onClick={onOpenHost}
+                    onClick={() => onHostGame('custom', cg.id, cg.name)}
                     className="rounded-lg bg-[#a77aff]/20 px-3 py-1.5 text-xs font-bold text-[#dfd0ff] hover:bg-[#a77aff]/32 cursor-pointer"
                   >
                     Play in Lobby
