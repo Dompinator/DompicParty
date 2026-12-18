@@ -10,6 +10,7 @@ import { Sidebar, type MainMenuTab } from './components/Sidebar';
 import { ChessGame } from './components/games/ChessGame';
 import { CustomGameView } from './components/games/CustomGameView';
 import { DompicFrequencyGame } from './components/games/DompicFrequencyGame';
+import { DompicRankGame } from './components/games/DompicRankGame';
 import { DompicSketchGame } from './components/games/DompicSketchGame';
 import { DompicTowerGame } from './components/games/DompicTowerGame';
 import { DompicWaveGame } from './components/games/DompicWaveGame';
@@ -121,6 +122,8 @@ export default function App() {
         return <DompicSketchGame lobby={lobby} game={game} clientId={clientId} send={send} />;
       case 'prompt-draw':
         return <PromptDrawGame lobby={lobby} game={game} clientId={clientId} send={send} />;
+      case 'dompic-rank':
+        return <DompicRankGame lobby={lobby} game={game} clientId={clientId} send={send} />;
       case 'custom':
         return <CustomGameView lobby={lobby} game={game} clientId={clientId} send={send} />;
     }

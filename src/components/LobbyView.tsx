@@ -1,22 +1,26 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Blocks,
   Check,
   Code2,
   Copy,
+  EyeOff,
   Gamepad2,
   Globe,
   Link2,
+  ListOrdered,
   Lock,
   LockOpen,
   Pencil,
   Play,
+  SlidersHorizontal,
+  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
 import type { CustomGameDefinition } from '../shared/customGameTypes';
 import { GAME_CATALOG, getGameCatalogEntry } from '../shared/games';
-import type { ClientMessage, GameId, LobbyState } from '../shared/types';
+import type { ClientMessage, DompicRankSettings, GameId, LobbyState } from '../shared/types';
 import { GameCover } from './GameCover';
 import { LeaderboardPanel } from './LeaderboardPanel';
 import { LobbyGamesModal } from './LobbyGamesModal';
@@ -47,8 +51,30 @@ export function LobbyView({
   const [showSecurityPanel, setShowSecurityPanel] = useState(false);
   const [showGamesModal, setShowGamesModal] = useState(false);
   const [passwordDraft, setPasswordDraft] = useState(lobby.hostPassword || '');
+  const rankSettings: DompicRankSettings = lobby.rankSettings || {
+    playerChoices: false,
+    blindRank: false,
+    themeHint: '',
+  };
+  const [themeHintDraft, setThemeHintDraft] = useState(rankSettings.themeHint || '');
+
+  useEffect(() => {
+    setThemeHintDraft(lobby.rankSettings?.themeHint || '');
+  }, [lobby.rankSettings?.themeHint]);
 
   const isHost = lobby.hostClientId === clientId;
+
+  const updateRankSettings = (patch: Partial<DompicRankSettings>) => {
+    if (!isHost) return;
+    send({
+      type: 'lobby:set_rank_settings',
+      settings: {
+        playerChoices: patch.playerChoices ?? rankSettings.playerChoices,
+        blindRank: patch.blindRank ?? rankSettings.blindRank,
+        themeHint: (patch.themeHint ?? themeHintDraft).trim().slice(0, 60),
+      },
+    });
+  };
 
   // Merge server runtime custom games + Firestore community games without duplicates
   const allCommunityGames = useMemo(() => {
@@ -462,6 +488,132 @@ export function LobbyView({
                     ))}
                   </ul>
                 </div>
+
+                {selectedBuiltIn.id === 'dompic-rank' && (
+                  <div className="mt-6 rounded-2xl border border-[#fbbf24]/30 bg-[#140f1e] p-4 sm:p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                      <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#fbbf24]">
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        DompicRANK Settings
+                      </div>
+                      <span className="text-[11px] text-[#a99fb3]">
+                        {isHost
+                          ? 'Configure before starting the match'
+                          : 'Controlled by the lobby host'}
+                      </span>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      {/* Toggle 1: Player Choices */}
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() =>
+                          updateRankSettings({ playerChoices: !rankSettings.playerChoices })
+                        }
+                        className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                          rankSettings.playerChoices
+                            ? 'border-[#fbbf24]/60 bg-[#fbbf24]/12'
+                            : 'border-white/10 bg-[#1b1525]'
+                        } ${isHost ? 'hover:border-[#fbbf24]/60 cursor-pointer' : 'cursor-default'}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+                            {rankSettings.playerChoices ? (
+                              <ListOrdered className="h-3.5 w-3.5 text-[#fbbf24]" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5 text-[#a77aff]" />
+                            )}
+                            Player Choices
+                          </div>
+                          <p className="mt-1 text-[11px] leading-snug text-[#a99fb3]">
+                            {rankSettings.playerChoices
+                              ? 'ON: Every player submits 6 custom words to rank.'
+                              : 'OFF: 6 themed words chosen by AI (countries, dogs, cats, cities…).'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-extrabold ${
+                            rankSettings.playerChoices
+                              ? 'bg-[#fbbf24] text-[#24130a]'
+                              : 'bg-white/10 text-[#cfc2db]'
+                          }`}
+                        >
+                          {rankSettings.playerChoices ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+
+                      {/* Toggle 2: Blind Rank */}
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => updateRankSettings({ blindRank: !rankSettings.blindRank })}
+                        className={`flex items-start justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                          rankSettings.blindRank
+                            ? 'border-[#ff65ad]/60 bg-[#ff65ad]/12'
+                            : 'border-white/10 bg-[#1b1525]'
+                        } ${isHost ? 'hover:border-[#ff65ad]/60 cursor-pointer' : 'cursor-default'}`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold text-white">
+                            <EyeOff className="h-3.5 w-3.5 text-[#ff9acb]" />
+                            Blind Rank Mode
+                          </div>
+                          <p className="mt-1 text-[11px] leading-snug text-[#a99fb3]">
+                            {rankSettings.blindRank
+                              ? 'ON: Reveal 1 mystery word at a time and lock #1–#6 immediately.'
+                              : 'OFF: See all 6 words together before locking #1–#6.'}
+                          </p>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-extrabold ${
+                            rankSettings.blindRank
+                              ? 'bg-[#ff65ad] text-[#28101d]'
+                              : 'bg-white/10 text-[#cfc2db]'
+                          }`}
+                        >
+                          {rankSettings.blindRank ? 'ON' : 'OFF'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {!rankSettings.playerChoices && (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          updateRankSettings({ themeHint: themeHintDraft });
+                        }}
+                        className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/10 pt-3"
+                      >
+                        <input
+                          type="text"
+                          disabled={!isHost}
+                          maxLength={60}
+                          value={themeHintDraft}
+                          onChange={(e) => setThemeHintDraft(e.target.value)}
+                          onBlur={() => {
+                            if (
+                              isHost &&
+                              themeHintDraft.trim() !== (rankSettings.themeHint || '').trim()
+                            ) {
+                              updateRankSettings({ themeHint: themeHintDraft });
+                            }
+                          }}
+                          placeholder="Optional AI theme topic (e.g. Countries, Dogs, Cities — or leave blank for random)…"
+                          className="min-w-[200px] flex-1 rounded-lg border border-white/12 bg-[#100d18] px-3 py-1.5 text-xs text-white placeholder:text-[#7c7189] focus:border-[#fbbf24] focus:outline-none disabled:opacity-70"
+                        />
+                        {isHost && (
+                          <button
+                            type="submit"
+                            className="rounded-lg border border-[#fbbf24]/40 bg-[#fbbf24]/14 px-3 py-1.5 text-xs font-bold text-[#fbbf24] hover:bg-[#fbbf24]/24 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Apply Topic
+                          </button>
+                        )}
+                      </form>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

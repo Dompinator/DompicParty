@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Chess } from 'chess.js';
+import { GoogleGenAI } from '@google/genai';
 import type {
   ActiveGameState,
   BetchaGuess,
@@ -13,6 +14,8 @@ import type {
   ClientMessage,
   CustomActiveGameState,
   DompicFrequencyGameState,
+  DompicRankGameState,
+  DompicRankSettings,
   DompicSketchGameState,
   DompicTowerGameState,
   DompicWaveGameState,
@@ -36,6 +39,7 @@ import {
   createStarterBlockGame,
   dispatchCustomBlockEvent,
 } from './src/shared/blockRuntime.ts';
+import { computeRankRoundOutcome, pickRankThemeSet } from './src/shared/rankThemes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,6 +83,10 @@ interface ServerSecretState {
     drawingsByPlayerId: Record<string, DrawingStroke[]>;
     votesByVoterId: Record<string, string>;
   };
+  rank?: {
+    setsByPlayerId: Record<string, { theme: string; words: string[] }>;
+    rankingsByPlayerId: Record<string, string[]>;
+  };
 }
 
 interface MatchSeriesState {
@@ -89,6 +97,14 @@ interface MatchSeriesState {
   tieBreakers: Record<string, number>;
   sketchDrawerOrder?: string[];
   promptPool?: Array<{ id: string; authorId: string; authorName: string; text: string }>;
+  rankSetsPool?: Array<{
+    id: string;
+    authorId: string;
+    authorName: string;
+    theme: string;
+    words: string[];
+  }>;
+  usedRankThemes?: string[];
 }
 
 interface InternalLobby {
@@ -256,6 +272,7 @@ const GAME_NAMES: Record<GameId, string> = {
   'i-betcha': 'I betcha!',
   'dompic-sketch': 'DompicSketch',
   'prompt-draw': 'PromptDraw',
+  'dompic-rank': 'DompicRANK',
   custom: 'Custom Game',
 };
 
@@ -268,6 +285,7 @@ const MATCH_TOTAL_ROUNDS: Record<Exclude<GameId, 'custom'>, number> = {
   'i-betcha': 5,
   'dompic-sketch': 3,
   'prompt-draw': 2,
+  'dompic-rank': 5,
 };
 
 function getCustomGamesList(): CustomGameDefinition[] {
@@ -810,6 +828,242 @@ function createPromptDrawState(
   };
 }
 
+function normalizeRankSettings(raw?: Partial<DompicRankSettings> | null): DompicRankSettings {
+  return {
+    playerChoices: Boolean(raw?.playerChoices),
+    blindRank: Boolean(raw?.blindRank),
+    themeHint: typeof raw?.themeHint === 'string' ? raw.themeHint.trim().slice(0, 60) : '',
+  };
+}
+
+function getGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey || !apiKey.trim()) return null;
+  return new GoogleGenAI({
+    apiKey: apiKey.trim(),
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+async function generateGeminiRankSet(
+  usedThemes: string[],
+  themeHint?: string,
+): Promise<{ theme: string; items: string[] }> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+
+  const cleanHint = (themeHint || '').trim();
+  const avoidText =
+    usedThemes.length > 0 ? `Avoid repeating these themes: ${usedThemes.join(', ')}.` : '';
+  const hintText = cleanHint
+    ? `Create a fun ranking theme specifically about "${cleanHint}".`
+    : 'Pick a fun, relatable ranking theme like best countries, dog breeds, cat breeds, cities, superpowers, foods, movies, or travel spots.';
+
+  const interaction = await ai.interactions.create({
+    model: 'gemini-4-hydrogen',
+    system_instruction:
+      'You generate party ranking prompts for 2-20 players. Return a short catchy theme title (2-5 words, e.g. "Best Dog Breeds") and exactly 6 distinct, concise, well-known items (1-4 words each) for players to rank from #1 Best to #6 Worst.',
+    input: `${hintText} ${avoidText}`.trim(),
+    generation_config: { thinking_level: 'low' },
+    response_format: {
+      type: 'text',
+      mime_type: 'application/json',
+      schema: {
+        type: 'object',
+        properties: {
+          theme: { type: 'string', description: 'Short ranking theme title.' },
+          items: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Exactly 6 distinct items to rank.',
+          },
+        },
+        required: ['theme', 'items'],
+      },
+    },
+    store: false,
+  });
+
+  const rawText = interaction.output_text?.trim() || '{}';
+  const parsed = JSON.parse(rawText) as { theme?: unknown; items?: unknown };
+  const theme = String(parsed.theme || cleanHint || 'Best Picks').trim().slice(0, 52) || 'Best Picks';
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const seen = new Set<string>();
+  const items: string[] = [];
+  for (const entry of rawItems) {
+    const clean = String(entry || '').trim().replace(/\s+/g, ' ').slice(0, 36);
+    const key = clean.toLowerCase();
+    if (clean && !seen.has(key)) {
+      seen.add(key);
+      items.push(clean);
+    }
+    if (items.length === 6) break;
+  }
+
+  if (items.length < 6) {
+    throw new Error('AI returned fewer than 6 unique ranking items.');
+  }
+
+  return { theme, items };
+}
+
+async function generateAndApplyGeminiRankRound(
+  roomCode: string,
+  expectedRoundNumber: number,
+  usedThemes: string[],
+  themeHint?: string,
+) {
+  let result: { theme: string; items: string[]; sourceLabel: string };
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const generated = await Promise.race([
+      generateGeminiRankSet(usedThemes, themeHint),
+      new Promise<never>((_, reject) => {
+        timerId = setTimeout(() => reject(new Error('Gemini theme request timed out')), 3200);
+      }),
+    ]);
+    result = {
+      theme: generated.theme,
+      items: shuffle(generated.items),
+      sourceLabel: 'Gemini AI',
+    };
+  } catch (err) {
+    console.warn('[DompicRANK] Gemini theme generation fallback:', err);
+    const fallback = pickRankThemeSet(usedThemes, themeHint);
+    result = {
+      theme: fallback.theme,
+      items: fallback.items,
+      sourceLabel: 'Theme Deck',
+    };
+  } finally {
+    if (timerId) clearTimeout(timerId);
+  }
+
+  const internal = lobbies.get(roomCode);
+  if (!internal) return;
+  const active = internal.state.activeGame;
+  if (
+    !active ||
+    active.gameId !== 'dompic-rank' ||
+    active.roundNumber !== expectedRoundNumber ||
+    active.phase !== 'generating'
+  ) {
+    return;
+  }
+
+  active.theme = result.theme;
+  active.items = result.items;
+  active.sourceLabel = result.sourceLabel;
+  active.phase = 'ranking';
+  if (internal.matchSeries) {
+    internal.matchSeries.usedRankThemes = [
+      ...(internal.matchSeries.usedRankThemes || []),
+      result.theme,
+    ];
+  }
+  broadcastLobby(roomCode);
+}
+
+function createRankState(
+  roomCode: string,
+  roundNumber: number,
+  series: MatchSeriesState,
+  settings: DompicRankSettings,
+): {
+  state: DompicRankGameState;
+  secrets: ServerSecretState['rank'];
+} {
+  if (settings.playerChoices) {
+    const pool = series.rankSetsPool || [];
+    const hasSetReady = roundNumber > 1 && pool.length > 0;
+    const chosen = hasSetReady ? pool.pop()! : null;
+
+    return {
+      state: {
+        gameId: 'dompic-rank',
+        roundNumber,
+        totalRounds: series.totalRounds,
+        matchScores: { ...series.scores },
+        matchPodium: [],
+        settings,
+        phase: chosen ? 'ranking' : 'word_submit',
+        theme: chosen ? chosen.theme : '',
+        sourceLabel: chosen ? `${chosen.authorName}'s 6 Words` : 'Player Choices',
+        promptAuthorId: chosen ? chosen.authorId : null,
+        promptAuthorName: chosen ? chosen.authorName : null,
+        submittedWordsPlayerIds: [],
+        items: chosen ? shuffle(chosen.words) : [],
+        submittedRankPlayerIds: [],
+        consensus: [],
+        playerResults: [],
+      },
+      secrets: {
+        setsByPlayerId: {},
+        rankingsByPlayerId: {},
+      },
+    };
+  }
+
+  const used = series.usedRankThemes || [];
+  if (getGeminiClient()) {
+    void generateAndApplyGeminiRankRound(roomCode, roundNumber, used, settings.themeHint);
+    return {
+      state: {
+        gameId: 'dompic-rank',
+        roundNumber,
+        totalRounds: series.totalRounds,
+        matchScores: { ...series.scores },
+        matchPodium: [],
+        settings,
+        phase: 'generating',
+        theme: settings.themeHint ? `AI Topic: ${settings.themeHint}` : 'Picking a fun theme…',
+        sourceLabel: 'Gemini AI',
+        promptAuthorId: null,
+        promptAuthorName: null,
+        submittedWordsPlayerIds: [],
+        items: [],
+        submittedRankPlayerIds: [],
+        consensus: [],
+        playerResults: [],
+      },
+      secrets: {
+        setsByPlayerId: {},
+        rankingsByPlayerId: {},
+      },
+    };
+  }
+
+  const chosenDeck = pickRankThemeSet(used, settings.themeHint);
+  series.usedRankThemes = [...used, chosenDeck.theme];
+
+  return {
+    state: {
+      gameId: 'dompic-rank',
+      roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
+      settings,
+      phase: 'ranking',
+      theme: chosenDeck.theme,
+      sourceLabel: 'Theme Deck',
+      promptAuthorId: null,
+      promptAuthorName: null,
+      submittedWordsPlayerIds: [],
+      items: chosenDeck.items,
+      submittedRankPlayerIds: [],
+      consensus: [],
+      playerResults: [],
+    },
+    secrets: {
+      setsByPlayerId: {},
+      rankingsByPlayerId: {},
+    },
+  };
+}
+
 function startGameForLobby(
   internal: InternalLobby,
   gameId: GameId,
@@ -862,8 +1116,15 @@ function startGameForLobby(
     return null;
   }
 
+  const rankSettings = normalizeRankSettings(internal.state.rankSettings);
   const totalRounds =
-    gameId === 'prompt-draw' ? Math.max(2, players.length) : MATCH_TOTAL_ROUNDS[gameId];
+    gameId === 'prompt-draw'
+      ? Math.max(2, players.length)
+      : gameId === 'dompic-rank'
+      ? rankSettings.playerChoices
+        ? Math.max(2, players.length)
+        : 5
+      : MATCH_TOTAL_ROUNDS[gameId];
   const series = ensureMatchSeries(internal, gameId, totalRounds, forceNewSeries);
 
   if (gameId === 'dompic-wave') {
@@ -928,6 +1189,19 @@ function startGameForLobby(
     const { state, secrets } = createPromptDrawState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.promptDraw = secrets;
+    return null;
+  }
+
+  if (gameId === 'dompic-rank') {
+    if (players.length < 2 || players.length > 20) return 'DompicRANK requires 2 to 20 players.';
+    const { state, secrets } = createRankState(
+      internal.state.code,
+      series.roundNumber,
+      series,
+      rankSettings,
+    );
+    internal.state.activeGame = state;
+    internal.secrets.rank = secrets;
     return null;
   }
 
@@ -1257,6 +1531,7 @@ function handleMessage(conn: ClientConnection, raw: string) {
       players,
       selectedGameId: validInitialGame,
       selectedCustomGameId: initialCustomId,
+      rankSettings: { playerChoices: false, blindRank: false, themeHint: '' },
       activeGame: null,
       lastRoundSummary: null,
       roundHistory: [],
@@ -1431,6 +1706,13 @@ function handleMessage(conn: ClientConnection, raw: string) {
     if (!isHost) return;
     internal.state.selectedGameId = msg.gameId;
     internal.state.selectedCustomGameId = msg.gameId === 'custom' ? msg.customGameId || null : null;
+    broadcastLobby(code);
+    return;
+  }
+
+  if (msg.type === 'lobby:set_rank_settings') {
+    if (!isHost) return;
+    internal.state.rankSettings = normalizeRankSettings(msg.settings);
     broadcastLobby(code);
     return;
   }
@@ -2364,6 +2646,116 @@ function handleMessage(conn: ClientConnection, raw: string) {
     }
   }
 
+  // --- DompicRANK Actions ---
+  if (game.gameId === 'dompic-rank') {
+    const secret = internal.secrets.rank;
+    if (!secret) return;
+
+    if (msg.type === 'rank:submit_words' && game.phase === 'word_submit') {
+      if (!ownsPlayer(msg.playerId)) return;
+      if (game.submittedWordsPlayerIds.includes(msg.playerId)) return;
+      const player = internal.state.players.find((p) => p.id === msg.playerId);
+      if (!player) return;
+
+      const rawWords = Array.isArray(msg.words) ? msg.words : [];
+      const seen = new Set<string>();
+      const cleanedWords: string[] = [];
+      for (const w of rawWords) {
+        const clean = String(w || '').trim().replace(/\s+/g, ' ').slice(0, 36);
+        const key = clean.toLowerCase();
+        if (clean && !seen.has(key)) {
+          seen.add(key);
+          cleanedWords.push(clean);
+        }
+      }
+      if (cleanedWords.length !== 6) return;
+
+      const cleanTheme =
+        String(msg.theme || '').trim().replace(/\s+/g, ' ').slice(0, 52) ||
+        `${player.name}'s Top 6`;
+
+      game.submittedWordsPlayerIds.push(msg.playerId);
+      secret.setsByPlayerId[msg.playerId] = { theme: cleanTheme, words: cleanedWords };
+
+      if (game.submittedWordsPlayerIds.length >= internal.state.players.length) {
+        const pool = shuffle(
+          internal.state.players.map((p) => {
+            const entry = secret.setsByPlayerId[p.id];
+            return {
+              id: makeId('rk'),
+              authorId: p.id,
+              authorName: p.name,
+              theme: entry?.theme || `${p.name}'s Top 6`,
+              words: entry?.words || ['Pick 1', 'Pick 2', 'Pick 3', 'Pick 4', 'Pick 5', 'Pick 6'],
+            };
+          }),
+        );
+        const chosen = pool.pop()!;
+        if (internal.matchSeries) {
+          internal.matchSeries.rankSetsPool = pool;
+        }
+        game.theme = chosen.theme;
+        game.items = shuffle(chosen.words);
+        game.promptAuthorId = chosen.authorId;
+        game.promptAuthorName = chosen.authorName;
+        game.sourceLabel = `${chosen.authorName}'s 6 Words`;
+        game.phase = 'ranking';
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+
+    if (msg.type === 'rank:submit_ranking' && game.phase === 'ranking') {
+      if (!ownsPlayer(msg.playerId)) return;
+      if (game.submittedRankPlayerIds.includes(msg.playerId)) return;
+      if (!Array.isArray(msg.rankedWords) || msg.rankedWords.length !== game.items.length) return;
+
+      const expectedSet = new Set(game.items);
+      const uniqueSubmitted = new Set(msg.rankedWords);
+      if (uniqueSubmitted.size !== game.items.length) return;
+      for (const word of msg.rankedWords) {
+        if (!expectedSet.has(word)) return;
+      }
+
+      game.submittedRankPlayerIds.push(msg.playerId);
+      secret.rankingsByPlayerId[msg.playerId] = [...msg.rankedWords];
+
+      if (game.submittedRankPlayerIds.length >= internal.state.players.length) {
+        const outcome = computeRankRoundOutcome(
+          game.items,
+          secret.rankingsByPlayerId,
+          internal.state.players,
+        );
+        game.consensus = outcome.consensus;
+        game.playerResults = outcome.playerResults;
+        game.phase = 'results';
+
+        const winners = outcome.awards.filter((a) => a.pointsAwarded === 5);
+        const winnerNames = winners.map((w) => w.playerName).join(' & ');
+        const headline =
+          winners.length > 1
+            ? `Tie! ${winnerNames} matched the lobby`
+            : `${winnerNames || 'Winner'} nailed the consensus!`;
+
+        finalizeMultiRoundOutcome(
+          internal,
+          game,
+          'dompic-rank',
+          'DompicRANK',
+          outcome.awards,
+          outcome.matchPointUpdates,
+          outcome.tieBreakerUpdates,
+          headline,
+          `${game.theme} · #1 Consensus: ${outcome.consensus[0]?.word || ''}`,
+        );
+      }
+
+      broadcastLobby(code);
+      return;
+    }
+  }
+
   // --- Custom Sandbox Games ---
   if (game.gameId === 'custom') {
     if (msg.type === 'custom:action' && !game.runtime.finished) {
@@ -2472,6 +2864,25 @@ async function startServer() {
       hasPassword: found ? Boolean(found.password) : false,
       name: found ? found.state.name : null,
     });
+  });
+
+  app.post('/api/rank/ai-theme', async (req, res) => {
+    if (!getGeminiClient()) {
+      res.status(503).json({ error: 'Gemini AI key is not configured on the server.' });
+      return;
+    }
+    try {
+      const body = (req.body || {}) as { usedThemes?: unknown; themeHint?: unknown };
+      const usedThemes = Array.isArray(body.usedThemes)
+        ? body.usedThemes.map((t) => String(t)).slice(0, 20)
+        : [];
+      const themeHint = typeof body.themeHint === 'string' ? body.themeHint.slice(0, 60) : '';
+      const generated = await generateGeminiRankSet(usedThemes, themeHint);
+      res.json(generated);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to generate AI ranking theme.';
+      res.status(500).json({ error: message });
+    }
   });
 
   const server = http.createServer(app);

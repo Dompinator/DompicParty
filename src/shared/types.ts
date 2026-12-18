@@ -12,6 +12,7 @@ export type GameId =
   | 'i-betcha'
   | 'dompic-sketch'
   | 'prompt-draw'
+  | 'dompic-rank'
   | 'custom';
 
 export interface GameCatalogEntry {
@@ -307,6 +308,47 @@ export interface PromptDrawGameState {
   votesByVoterId: Record<string, string>;
 }
 
+// --- DompicRANK State ---
+export interface DompicRankSettings {
+  playerChoices: boolean;
+  blindRank: boolean;
+  themeHint?: string;
+}
+
+export interface DompicRankConsensusItem {
+  word: string;
+  consensusRank: number;
+  avgRank: number;
+  firstPlaceVotes: number;
+}
+
+export interface DompicRankPlayerResult {
+  playerId: string;
+  playerName: string;
+  rankedWords: string[];
+  alignmentScore: number;
+  pointsAwarded: number;
+}
+
+export interface DompicRankGameState {
+  gameId: 'dompic-rank';
+  roundNumber: number;
+  totalRounds: number;
+  matchScores: Record<string, number>;
+  matchPodium: MatchPodiumEntry[];
+  settings: DompicRankSettings;
+  phase: 'word_submit' | 'generating' | 'ranking' | 'results';
+  theme: string;
+  sourceLabel: string;
+  promptAuthorId: string | null;
+  promptAuthorName: string | null;
+  submittedWordsPlayerIds: string[];
+  items: string[];
+  submittedRankPlayerIds: string[];
+  consensus: DompicRankConsensusItem[];
+  playerResults: DompicRankPlayerResult[];
+}
+
 // --- Custom Sandbox Game State ---
 export interface CustomPendingCodeAction {
   id: string;
@@ -339,6 +381,7 @@ export type ActiveGameState =
   | IBetchaGameState
   | DompicSketchGameState
   | PromptDrawGameState
+  | DompicRankGameState
   | CustomActiveGameState;
 
 export interface PublicRoomSummary {
@@ -372,6 +415,7 @@ export interface LobbyState {
   players: Player[];
   selectedGameId: GameId;
   selectedCustomGameId?: string | null;
+  rankSettings?: DompicRankSettings;
   activeGame: ActiveGameState | null;
   lastRoundSummary: RoundSummary | null;
   roundHistory: RoundSummary[];
@@ -436,6 +480,9 @@ export type ClientMessage =
   | { type: 'promptdraw:submit_prompt'; playerId: string; prompt: string }
   | { type: 'promptdraw:finish'; playerId: string; strokes: DrawingStroke[] }
   | { type: 'promptdraw:vote'; voterId: string; targetPlayerId: string }
+  | { type: 'lobby:set_rank_settings'; settings: DompicRankSettings }
+  | { type: 'rank:submit_words'; playerId: string; theme: string; words: string[] }
+  | { type: 'rank:submit_ranking'; playerId: string; rankedWords: string[] }
   | {
       type: 'custom:action';
       event:

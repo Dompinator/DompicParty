@@ -144,6 +144,24 @@ export const GAME_CATALOG: GameCatalogEntry[] = [
       'A random prompt is chosen each round—draw freely with no timer and click FINISH when done.',
       'Vote for the best artwork for 5 / 3 / 1 pts; after all prompts are played, the Podium winner gets +1 Win.'
     ]
+  },
+  {
+    id: 'dompic-rank',
+    name: 'DompicRANK',
+    category: 'Party Ranking',
+    description:
+      'Rank 6 picks from #1 Best to #6 Worst! Toggle Player Choices (every player writes 6 words) or let AI pick 6 themed items, with optional Blind Rank.',
+    minPlayers: 2,
+    maxPlayers: 20,
+    hasPoints: true,
+    scoringSummary: 'Multi-Round · 5/3/1 pts · +1 Win at Podium',
+    coverImage: './src/assets/images/game_dompic_rank_cover_1797594180399.jpg',
+    accentHex: '#fbbf24',
+    rules: [
+      'Host toggles Player Choices (every player writes 6 words) or AI Theme mode (countries, dogs, cats, cities & more) plus optional Blind Rank.',
+      'Rank all 6 words from #1 (Best) down to #6 (Worst)—in Blind Rank, items appear one-by-one and lock in place immediately.',
+      'Matching the lobby consensus scores 5 / 3 / 1 pts each round, crowning +1 Win at the final Podium.'
+    ]
   }
 ];
 

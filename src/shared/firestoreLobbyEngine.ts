@@ -19,6 +19,7 @@ import {
   dispatchCustomBlockEvent,
 } from './blockRuntime';
 import type { CustomGameDefinition, CustomGameRuntimeState } from './customGameTypes';
+import { computeRankRoundOutcome, pickRankThemeSet } from './rankThemes';
 import type {
   ActiveGameState,
   BetchaGuess,
@@ -28,6 +29,8 @@ import type {
   ClientMessage,
   CustomActiveGameState,
   DompicFrequencyGameState,
+  DompicRankGameState,
+  DompicRankSettings,
   DompicSketchGameState,
   DompicTowerGameState,
   DompicWaveGameState,
@@ -81,6 +84,10 @@ interface RoomSecretState {
     drawingsByPlayerId: Record<string, DrawingStroke[]>;
     votesByVoterId: Record<string, string>;
   };
+  rank?: {
+    setsByPlayerId: Record<string, { theme: string; words: string[] }>;
+    rankingsByPlayerId: Record<string, string[]>;
+  };
 }
 
 interface MatchSeriesState {
@@ -91,6 +98,14 @@ interface MatchSeriesState {
   tieBreakers: Record<string, number>;
   sketchDrawerOrder?: string[];
   promptPool?: Array<{ id: string; authorId: string; authorName: string; text: string }>;
+  rankSetsPool?: Array<{
+    id: string;
+    authorId: string;
+    authorName: string;
+    theme: string;
+    words: string[];
+  }>;
+  usedRankThemes?: string[];
 }
 
 export interface InternalFirestoreRoom {
@@ -177,6 +192,7 @@ const GAME_NAMES: Record<GameId, string> = {
   'i-betcha': 'I betcha!',
   'dompic-sketch': 'DompicSketch',
   'prompt-draw': 'PromptDraw',
+  'dompic-rank': 'DompicRANK',
   custom: 'Custom Game',
 };
 
@@ -189,6 +205,7 @@ const MATCH_TOTAL_ROUNDS: Record<Exclude<GameId, 'custom'>, number> = {
   'i-betcha': 5,
   'dompic-sketch': 3,
   'prompt-draw': 2,
+  'dompic-rank': 5,
 };
 
 function makeId(prefix: string): string {
@@ -849,6 +866,80 @@ function createPromptDrawState(
   };
 }
 
+function normalizeRankSettings(raw?: Partial<DompicRankSettings> | null): DompicRankSettings {
+  return {
+    playerChoices: Boolean(raw?.playerChoices),
+    blindRank: Boolean(raw?.blindRank),
+    themeHint: typeof raw?.themeHint === 'string' ? raw.themeHint.trim().slice(0, 60) : '',
+  };
+}
+
+function createRankState(
+  roundNumber: number,
+  series: MatchSeriesState,
+  settings: DompicRankSettings,
+): { state: DompicRankGameState; secrets: RoomSecretState['rank'] } {
+  if (settings.playerChoices) {
+    const pool = series.rankSetsPool || [];
+    const hasSetReady = roundNumber > 1 && pool.length > 0;
+    const chosen = hasSetReady ? pool.pop()! : null;
+
+    return {
+      state: {
+        gameId: 'dompic-rank',
+        roundNumber,
+        totalRounds: series.totalRounds,
+        matchScores: { ...series.scores },
+        matchPodium: [],
+        settings,
+        phase: chosen ? 'ranking' : 'word_submit',
+        theme: chosen ? chosen.theme : '',
+        sourceLabel: chosen ? `${chosen.authorName}'s 6 Words` : 'Player Choices',
+        promptAuthorId: chosen ? chosen.authorId : null,
+        promptAuthorName: chosen ? chosen.authorName : null,
+        submittedWordsPlayerIds: [],
+        items: chosen ? shuffle(chosen.words) : [],
+        submittedRankPlayerIds: [],
+        consensus: [],
+        playerResults: [],
+      },
+      secrets: {
+        setsByPlayerId: {},
+        rankingsByPlayerId: {},
+      },
+    };
+  }
+
+  const used = series.usedRankThemes || [];
+  const chosenDeck = pickRankThemeSet(used, settings.themeHint);
+  series.usedRankThemes = [...used, chosenDeck.theme];
+
+  return {
+    state: {
+      gameId: 'dompic-rank',
+      roundNumber,
+      totalRounds: series.totalRounds,
+      matchScores: { ...series.scores },
+      matchPodium: [],
+      settings,
+      phase: 'ranking',
+      theme: chosenDeck.theme,
+      sourceLabel: 'Theme Deck',
+      promptAuthorId: null,
+      promptAuthorName: null,
+      submittedWordsPlayerIds: [],
+      items: chosenDeck.items,
+      submittedRankPlayerIds: [],
+      consensus: [],
+      playerResults: [],
+    },
+    secrets: {
+      setsByPlayerId: {},
+      rankingsByPlayerId: {},
+    },
+  };
+}
+
 function finishSketchRound(
   internal: InternalFirestoreRoom,
   game: DompicSketchGameState,
@@ -1079,8 +1170,15 @@ function startGameForRoom(
     return null;
   }
 
+  const rankSettings = normalizeRankSettings(internal.state.rankSettings);
   const totalRounds =
-    gameId === 'prompt-draw' ? Math.max(2, players.length) : MATCH_TOTAL_ROUNDS[gameId];
+    gameId === 'prompt-draw'
+      ? Math.max(2, players.length)
+      : gameId === 'dompic-rank'
+      ? rankSettings.playerChoices
+        ? Math.max(2, players.length)
+        : 5
+      : MATCH_TOTAL_ROUNDS[gameId];
   const series = ensureMatchSeries(internal, gameId, totalRounds, forceNewSeries);
 
   if (gameId === 'dompic-wave') {
@@ -1145,6 +1243,14 @@ function startGameForRoom(
     const { state, secrets } = createPromptDrawState(series.roundNumber, series);
     internal.state.activeGame = state;
     internal.secrets.promptDraw = secrets;
+    return null;
+  }
+
+  if (gameId === 'dompic-rank') {
+    if (players.length < 2 || players.length > 20) return 'DompicRANK requires 2 to 20 players.';
+    const { state, secrets } = createRankState(series.roundNumber, series, rankSettings);
+    internal.state.activeGame = state;
+    internal.secrets.rank = secrets;
     return null;
   }
 
@@ -1288,6 +1394,7 @@ export async function createFirestoreRoom(
     players,
     selectedGameId: validInitialGame,
     selectedCustomGameId: initialCustomId,
+    rankSettings: { playerChoices: false, blindRank: false, themeHint: '' },
     activeGame: null,
     lastRoundSummary: null,
     roundHistory: [],
@@ -1559,6 +1666,10 @@ export async function dispatchFirestoreRoomAction(
         internal.state.selectedGameId = msg.gameId;
         internal.state.selectedCustomGameId =
           msg.gameId === 'custom' ? msg.customGameId || null : null;
+        mutated = true;
+      } else if (msg.type === 'lobby:set_rank_settings') {
+        if (!isHost) return;
+        internal.state.rankSettings = normalizeRankSettings(msg.settings);
         mutated = true;
       } else if (msg.type === 'lobby:chat') {
         const cleanText = String(msg.text || '').trim().slice(0, 140);
@@ -2324,6 +2435,104 @@ export async function dispatchFirestoreRoomAction(
                 voteCounts,
                 headline,
                 `Prompt: "${game.activePrompt || ''}".`,
+              );
+            }
+            mutated = true;
+          }
+        } else if (game.gameId === 'dompic-rank' && internal.secrets.rank) {
+          const secret = internal.secrets.rank;
+          if (msg.type === 'rank:submit_words' && game.phase === 'word_submit') {
+            if (!ownsPlayer(msg.playerId) || game.submittedWordsPlayerIds.includes(msg.playerId)) return;
+            const player = internal.state.players.find((p) => p.id === msg.playerId);
+            if (!player) return;
+
+            const rawWords = Array.isArray(msg.words) ? msg.words : [];
+            const seen = new Set<string>();
+            const cleanedWords: string[] = [];
+            for (const w of rawWords) {
+              const clean = String(w || '').trim().replace(/\s+/g, ' ').slice(0, 36);
+              const key = clean.toLowerCase();
+              if (clean && !seen.has(key)) {
+                seen.add(key);
+                cleanedWords.push(clean);
+              }
+            }
+            if (cleanedWords.length !== 6) return;
+
+            const cleanTheme =
+              String(msg.theme || '').trim().replace(/\s+/g, ' ').slice(0, 52) ||
+              `${player.name}'s Top 6`;
+
+            game.submittedWordsPlayerIds.push(msg.playerId);
+            secret.setsByPlayerId[msg.playerId] = { theme: cleanTheme, words: cleanedWords };
+
+            if (game.submittedWordsPlayerIds.length >= internal.state.players.length) {
+              const pool = shuffle(
+                internal.state.players.map((p) => {
+                  const entry = secret.setsByPlayerId[p.id];
+                  return {
+                    id: makeId('rk'),
+                    authorId: p.id,
+                    authorName: p.name,
+                    theme: entry?.theme || `${p.name}'s Top 6`,
+                    words:
+                      entry?.words || ['Pick 1', 'Pick 2', 'Pick 3', 'Pick 4', 'Pick 5', 'Pick 6'],
+                  };
+                }),
+              );
+              const chosen = pool.pop()!;
+              if (internal.matchSeries) {
+                internal.matchSeries.rankSetsPool = pool;
+              }
+              game.theme = chosen.theme;
+              game.items = shuffle(chosen.words);
+              game.promptAuthorId = chosen.authorId;
+              game.promptAuthorName = chosen.authorName;
+              game.sourceLabel = `${chosen.authorName}'s 6 Words`;
+              game.phase = 'ranking';
+            }
+            mutated = true;
+          } else if (msg.type === 'rank:submit_ranking' && game.phase === 'ranking') {
+            if (!ownsPlayer(msg.playerId) || game.submittedRankPlayerIds.includes(msg.playerId)) return;
+            if (!Array.isArray(msg.rankedWords) || msg.rankedWords.length !== game.items.length) return;
+
+            const expectedSet = new Set(game.items);
+            const uniqueSubmitted = new Set(msg.rankedWords);
+            if (uniqueSubmitted.size !== game.items.length) return;
+            for (const word of msg.rankedWords) {
+              if (!expectedSet.has(word)) return;
+            }
+
+            game.submittedRankPlayerIds.push(msg.playerId);
+            secret.rankingsByPlayerId[msg.playerId] = [...msg.rankedWords];
+
+            if (game.submittedRankPlayerIds.length >= internal.state.players.length) {
+              const outcome = computeRankRoundOutcome(
+                game.items,
+                secret.rankingsByPlayerId,
+                internal.state.players,
+              );
+              game.consensus = outcome.consensus;
+              game.playerResults = outcome.playerResults;
+              game.phase = 'results';
+
+              const winners = outcome.awards.filter((a) => a.pointsAwarded === 5);
+              const winnerNames = winners.map((w) => w.playerName).join(' & ');
+              const headline =
+                winners.length > 1
+                  ? `Tie! ${winnerNames} matched the lobby`
+                  : `${winnerNames || 'Winner'} nailed the consensus!`;
+
+              finalizeMultiRoundOutcome(
+                internal,
+                game,
+                'dompic-rank',
+                'DompicRANK',
+                outcome.awards,
+                outcome.matchPointUpdates,
+                outcome.tieBreakerUpdates,
+                headline,
+                `${game.theme} · #1 Consensus: ${outcome.consensus[0]?.word || ''}`,
               );
             }
             mutated = true;
