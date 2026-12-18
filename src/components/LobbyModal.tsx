@@ -50,14 +50,23 @@ export function LobbyModal({
   const [code, setCode] = useState(initialRoomCode);
   const [codeHasPassword, setCodeHasPassword] = useState(false);
   const [playAlone, setPlayAlone] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setLocalError(null);
+    setSubmitting(false);
     setPassword('');
-    if (!name.trim() && defaultPlayerName) {
-      setName(defaultPlayerName);
+    if (mode) {
+      setName((prev) => {
+        if (prev.trim()) return prev;
+        try {
+          return window.localStorage.getItem(PLAYER_NAME_KEY) || defaultPlayerName || '';
+        } catch {
+          return defaultPlayerName || '';
+        }
+      });
     }
     if (selectedRoom) {
       setCode(selectedRoom.code);
@@ -69,7 +78,13 @@ export function LobbyModal({
       const id = window.setTimeout(() => inputRef.current?.focus(), 20);
       return () => window.clearTimeout(id);
     }
-  }, [mode, selectedRoom, initialRoomCode, defaultPlayerName, name]);
+  }, [mode, selectedRoom, initialRoomCode, defaultPlayerName]);
+
+  useEffect(() => {
+    if (error) {
+      setSubmitting(false);
+    }
+  }, [error]);
 
   useEffect(() => {
     if (mode !== 'join' || selectedRoom) return;
@@ -138,6 +153,8 @@ export function LobbyModal({
         setLocalError('Enter a lobby password or turn off password protection.');
         return;
       }
+      setLocalError(null);
+      setSubmitting(true);
       onCreate({
         playerName: cleanName,
         roomName: roomName.trim().slice(0, 28),
@@ -151,6 +168,8 @@ export function LobbyModal({
         setLocalError('Enter a valid room code.');
         return;
       }
+      setLocalError(null);
+      setSubmitting(true);
       onJoin({
         playerName: cleanName,
         code: cleanCode,
@@ -354,9 +373,16 @@ export function LobbyModal({
 
           <button
             type="submit"
-            className="w-full rounded-xl bg-gradient-to-r from-[#ff65ad] to-[#ff9acb] px-5 py-3 text-sm font-extrabold text-[#28101d] transition-transform duration-150 ease-settle hover:-translate-y-0.5 cursor-pointer"
+            disabled={submitting}
+            className="w-full rounded-xl bg-gradient-to-r from-[#ff65ad] to-[#ff9acb] px-5 py-3 text-sm font-extrabold text-[#28101d] transition-transform duration-150 ease-settle hover:-translate-y-0.5 disabled:opacity-55 cursor-pointer"
           >
-            {isCreate ? 'Host & Enter Lobby' : 'Join Lobby'}
+            {submitting
+              ? isCreate
+                ? 'Creating Lobby…'
+                : 'Joining Lobby…'
+              : isCreate
+              ? 'Host & Enter Lobby'
+              : 'Join Lobby'}
           </button>
         </div>
       </form>

@@ -417,7 +417,11 @@ export function useLobbySocket(knownCustomGames: CustomGameDefinition[] = []) {
 
       const ws = wsRef.current;
       if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify(msg));
+        try {
+          ws.send(JSON.stringify(msg));
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Unable to send lobby request.');
+        }
       } else {
         queueRef.current.push(msg);
         connectWebSocket();

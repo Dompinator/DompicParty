@@ -135,7 +135,9 @@ export default function App() {
   const openHostDialog = (gameId?: GameId, customGameId?: string, label?: string) => {
     clearError();
     setSelectedRoom(null);
-    setPendingHostGame(gameId ? { gameId, customGameId, label } : null);
+    setPendingHostGame(
+      typeof gameId === 'string' ? { gameId, customGameId, label } : null,
+    );
     setModalMode('create');
   };
 
@@ -224,7 +226,7 @@ export default function App() {
             publicRooms={publicRooms}
             staticMode={staticMode}
             connected={connected}
-            onOpenHost={openHostDialog}
+            onOpenHost={() => openHostDialog()}
             onSelectPublicRoom={(room) => {
               clearError();
               setSelectedRoom(room);
